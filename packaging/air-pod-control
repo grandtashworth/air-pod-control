@@ -1,0 +1,6 @@
+#!/usr/bin/python3 -I
+import runpy
+import sys
+
+sys.path.insert(0, "/usr/lib/air-pod-control")
+runpy.run_module("airpodcontrol", run_name="__main__")

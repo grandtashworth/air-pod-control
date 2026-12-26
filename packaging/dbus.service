@@ -1,0 +1,4 @@
+[D-BUS Service]
+Name=io.github.grandtashworth.AirPodControl
+Exec=/usr/bin/air-pod-control --daemon
+SystemdService=air-pod-control.service

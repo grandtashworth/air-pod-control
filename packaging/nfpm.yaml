@@ -1,0 +1,38 @@
+name: air-pod-control
+arch: all
+platform: linux
+version: ${VERSION}
+release: "1"
+section: sound
+priority: optional
+maintainer: Grandt Ashworth <github@grandtgruppe.com>
+description: |
+  AirPods on Linux, from the notification area
+  Shows you how to connect AirPods, then plays the computer's sound through
+  them and puts it back when they are gone. Shows battery levels and switches
+  noise control. A small background service does the work over BlueZ, with
+  PipeWire or PulseAudio.
+homepage: https://github.com/grandtashworth/air-pod-control
+license: GPL-3.0-only
+contents:
+  - {src: build/airpodcontrol, dst: /usr/lib/air-pod-control/airpodcontrol, type: tree, file_info: {mode: 0644}}
+  - {src: packaging/air-pod-control, dst: /usr/bin/air-pod-control, file_info: {mode: 0755}}
+  - {src: packaging/air-pod-control.desktop, dst: /usr/share/applications/air-pod-control.desktop, file_info: {mode: 0644}}
+  - {src: packaging/autostart.desktop, dst: /etc/xdg/autostart/air-pod-control.desktop, type: config, file_info: {mode: 0644}}
+  - {src: packaging/air-pod-control.service, dst: /usr/lib/systemd/user/air-pod-control.service, file_info: {mode: 0644}}
+  - {src: packaging/dbus.service, dst: /usr/share/dbus-1/services/io.github.grandtashworth.AirPodControl.service, file_info: {mode: 0644}}
+  - {src: packaging/icons/48.png, dst: /usr/share/icons/hicolor/48x48/apps/air-pod-control.png, file_info: {mode: 0644}}
+  - {src: packaging/icons/128.png, dst: /usr/share/icons/hicolor/128x128/apps/air-pod-control.png, file_info: {mode: 0644}}
+  - {src: packaging/icons/256.png, dst: /usr/share/icons/hicolor/256x256/apps/air-pod-control.png, file_info: {mode: 0644}}
+  - {src: packaging/copyright, dst: /usr/share/doc/air-pod-control/copyright, packager: deb, file_info: {mode: 0644}}
+  - {src: LICENSE, dst: /usr/share/licenses/air-pod-control/LICENSE, packager: rpm, file_info: {mode: 0644}}
+overrides:
+  deb:
+    depends: ["python3 (>= 3.11)", python3-gi, gir1.2-glib-2.0, python3-pyqt6, pulseaudio-utils, bluez]
+    recommends: ["libspa-0.2-bluetooth | pulseaudio-module-bluetooth", "pkexec | policykit-1", fonts-inter]
+  rpm:
+    depends: ["python3 >= 3.11", python3-gobject-base, python3-pyqt6, pulseaudio-utils, bluez]
+    recommends: [polkit, rsms-inter-fonts]
+rpm:
+  group: Applications/Multimedia
+  summary: AirPods on Linux, from the notification area

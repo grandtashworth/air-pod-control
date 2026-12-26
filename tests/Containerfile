@@ -1,0 +1,4 @@
+FROM debian:13
+RUN apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \
+    python3-pyqt6 python3-gi pulseaudio-utils pipewire pipewire-pulse wireplumber dbus-daemon dbus-bin \
+    fonts-inter stalonetray hsetroot xvfb xfwm4 xdotool x11-utils imagemagick desktop-file-utils appstream >/dev/null

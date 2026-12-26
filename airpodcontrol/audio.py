@@ -1,0 +1,161 @@
+"""Sending the computer's sound to the AirPods, and back again afterwards.
+
+Uses pactl, which speaks to PipeWire and PulseAudio alike.
+"""
+
+import json
+import logging
+import os
+import re
+import subprocess
+from pathlib import Path
+
+from gi.repository import Gio, GLib
+
+log = logging.getLogger(__name__)
+
+
+def _pactl(*args):
+    env = dict(os.environ, LC_ALL="C")
+    try:
+        return subprocess.run(["pactl", *args], env=env, capture_output=True, text=True, timeout=4, check=True).stdout
+    except (OSError, subprocess.SubprocessError) as e:
+        log.warning("pactl %s: %s", " ".join(args), getattr(e, "stderr", None) or e)
+        return ""
+
+
+def _list(kind):
+    try:
+        return json.loads(_pactl("-f", "json", "list", kind) or "[]")
+    except ValueError:
+        return []
+
+
+def _bare(text):
+    return re.sub(r"[^0-9a-z]", "", text.lower())
+
+
+def _belongs(name, address, prefixes):
+    # bluez_output.AA_BB_..1 on PipeWire, bluez_sink.AA_BB_...a2dp_sink on
+    # PulseAudio, and newer versions keep the colons.
+    return name.startswith(prefixes) and _bare(address) in _bare(name)
+
+
+class Router:
+    def __init__(self, on_change):
+        self.on_change = on_change
+        self._events = None
+        self._pending = 0
+        state = os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state"
+        self._file = Path(state) / "air-pod-control" / "previous-output"
+
+    def sink(self, address):
+        names = [s["name"] for s in _list("sinks")]
+        return next((n for n in names if _belongs(n, address, ("bluez_output", "bluez_sink"))), None)
+
+    def is_playing_to(self, address):
+        return _belongs(self._default(), address, ("bluez_output", "bluez_sink"))
+
+    def use_good_sound(self, address):
+        """Leave the telephone-quality profile, if that is where it started."""
+        for card in _list("cards"):
+            if not _belongs(card["name"], address, ("bluez_card",)):
+                continue
+            if card.get("active_profile", "").startswith("a2dp"):
+                return
+            profiles = {
+                n: p.get("priority", 0)
+                for n, p in card.get("profiles", {}).items()
+                if n.startswith("a2dp") and p.get("available", True)
+            }
+            if profiles:
+                _pactl("set-card-profile", card["name"], max(profiles, key=profiles.get))
+
+    def route_to(self, address):
+        """Make the AirPods the output. False if they have none yet."""
+        target = self.sink(address)
+        if not target:
+            return False
+        before = self._default()
+        if before != target:
+            if not before.startswith("bluez_"):
+                self._remember(before)
+            self._switch(before, target)
+        return True
+
+    def route_back(self):
+        """Return to the output used before the AirPods."""
+        now = self._default()
+        names = [s["name"] for s in _list("sinks")]
+        target = self._recall()
+        if target not in names:
+            target = next((n for n in names if not n.startswith("bluez_")), None)
+        if target:  # even if already there: the AirPods may still be the saved choice
+            self._switch(now, target)
+
+    def _switch(self, before, target):
+        # Only sound that was following the old default moves. A program someone
+        # sent to a particular output on purpose stays there.
+        index = next((s["index"] for s in _list("sinks") if s["name"] == before), None)
+        following = [i["index"] for i in _list("sink-inputs") if i.get("sink") == index]
+        _pactl("set-default-sink", target)
+        for stream in following:
+            _pactl("move-sink-input", str(stream), target)
+        log.info("output: %s -> %s", before, target)
+
+    def _default(self):
+        return _pactl("get-default-sink").strip()
+
+    def _remember(self, name):
+        try:
+            self._file.parent.mkdir(parents=True, exist_ok=True)
+            self._file.write_text(name)
+        except OSError as e:
+            log.warning("cannot save the previous output: %s", e)
+
+    def _recall(self):
+        try:
+            return self._file.read_text().strip()
+        except OSError:
+            return None
+
+    # -- noticing when someone picks another output
+
+    def watch(self, on):
+        if on and not self._events:
+            try:
+                self._events = Gio.Subprocess.new(["pactl", "subscribe"], Gio.SubprocessFlags.STDOUT_PIPE)
+            except GLib.Error as e:
+                log.warning("cannot follow sound changes: %s", e.message)
+                return
+            self._read(self._events, Gio.DataInputStream.new(self._events.get_stdout_pipe()))
+        elif not on and self._events:
+            events, self._events = self._events, None
+            events.force_exit()
+
+    def _read(self, process, stream):
+        def line(_stream, result):
+            try:
+                text = stream.read_line_finish_utf8(result)[0]
+            except GLib.Error:
+                text = None
+            if process is not self._events:
+                return
+            if text is None:  # the sound server restarted
+                self._events = None
+                GLib.timeout_add_seconds(2, self._rewatch)
+                return
+            if ("on server" in text or "on sink #" in text) and not self._pending:
+                self._pending = GLib.timeout_add(250, self._notify)
+            self._read(process, stream)
+
+        stream.read_line_async(GLib.PRIORITY_DEFAULT, None, line)
+
+    def _rewatch(self):
+        self.on_change()
+        return False
+
+    def _notify(self):
+        self._pending = 0
+        self.on_change()
+        return False

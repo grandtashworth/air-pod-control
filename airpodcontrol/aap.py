@@ -1,0 +1,44 @@
+"""The messages AirPods exchange over Bluetooth once connected.
+
+Written from the protocol notes published by the LibrePods project. They cover
+battery levels and noise control; sound itself travels over ordinary A2DP.
+"""
+
+PSM = 0x1001
+
+HANDSHAKE = bytes.fromhex("00000400010002000000000000000000")
+FEATURES = bytes.fromhex("040004004d00ff00000000000000")
+NOTIFY = bytes.fromhex("040004000f00fffffeff")
+
+_HEADER = bytes.fromhex("04000400")
+_BATTERY = _HEADER + b"\x04\x00"
+_CONTROL = _HEADER + b"\x09\x00"
+_LISTENING_MODE = 0x0D
+
+_PARTS = {0x04: "left", 0x02: "right", 0x08: "case"}
+_CHARGING, _DISCONNECTED = 0x01, 0x04
+
+MODES = {0x01: "off", 0x02: "cancel", 0x03: "transparency", 0x04: "adaptive"}
+
+
+def set_mode(mode):
+    code = next(k for k, v in MODES.items() if v == mode)
+    return _CONTROL + bytes([_LISTENING_MODE, code, 0, 0, 0])
+
+
+def parse(packet):
+    """Return ("battery", {...}), ("mode", name), or None for anything else."""
+    if packet.startswith(_BATTERY) and len(packet) > 6:
+        found = {}
+        for i in range(packet[6]):
+            entry = packet[7 + i * 5 : 12 + i * 5]
+            if len(entry) < 5:
+                break
+            part, _, level, status, _ = entry
+            if part in _PARTS and status != _DISCONNECTED and level <= 100:
+                found[_PARTS[part]] = {"level": level, "charging": status == _CHARGING}
+        return "battery", found
+    if packet.startswith(_CONTROL) and len(packet) >= 8 and packet[6] == _LISTENING_MODE:
+        mode = MODES.get(packet[7])
+        return ("mode", mode) if mode else None
+    return None

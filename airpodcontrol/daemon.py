@@ -1,0 +1,484 @@
+"""The background service: watches Bluetooth, connects, and routes the sound.
+
+It publishes one JSON document over D-Bus. The window in the notification area
+only draws that document and calls the methods below.
+"""
+
+import json
+import logging
+import signal
+import subprocess
+
+from gi.repository import Gio, GLib
+
+from . import BUS_NAME, INTERFACE, OBJECT_PATH, __version__, aap, models
+from .audio import Router
+from .bluez import ADAPTER, DEVICE, Bluez, error_name
+from .link import Link
+
+log = logging.getLogger(__name__)
+
+XML = f"""<node><interface name="{INTERFACE}">
+<method name="GetState"><arg type="s" direction="out"/></method>
+<method name="PowerOn"/>
+<method name="Scan"><arg type="b" name="on" direction="in"/></method>
+<method name="Connect"><arg type="s" name="device" direction="in"/></method>
+<method name="Disconnect"/>
+<method name="Forget"><arg type="s" name="device" direction="in"/></method>
+<method name="SetRouting"><arg type="b" name="on" direction="in"/></method>
+<method name="SetNoiseMode"><arg type="s" name="mode" direction="in"/></method>
+<method name="FreeAudio"/>
+<signal name="StateChanged"><arg type="s"/></signal>
+</interface></node>"""
+
+SCAN_SECONDS = 180
+SOUND_SECONDS = 15
+CLOSE_BY = -65  # dBm; a case further away is probably someone else's
+BLUEALSA_UNITS = ("bluealsa-aplay", "bluealsa", "bluez-alsa-aplay", "bluez-alsa")
+
+
+def explain(error):
+    """A BlueZ failure as a code the window has words for."""
+    name, message = error_name(error)
+    text = (name + " " + message).lower()
+    if "key-missing" in text:
+        return "stale"
+    if "authentication" in text or "rejected" in text:
+        return "refused"
+    if "profile-unavailable" in text or "protocol not available" in text:
+        return "no-support"
+    if any(w in text for w in ("timeout", "host is down", "timed out", "noreply", "attemptfailed", "doesnotexist", "unknownobject")):
+        return "unreachable"
+    return "failed"
+
+
+class Daemon:
+    def __init__(self, system_bus, session_bus):
+        self.session = session_bus
+        self.step = None  # pairing, linking or sound, while connecting
+        self.target = None  # the device being connected
+        self.attempt = 0  # goes up to abandon whatever is in flight
+        self.connected = None  # path of the AirPods in use
+        self.error = None
+        self.scanning = False
+        self.scan_owner = None
+        self.scan_timer = 0
+        self.routed = False
+        self.battery = {}
+        self.mode = None
+        self.last = None
+        self.link = None
+        self.said = None
+        self.due = 0
+        self.router = Router(self._sound_changed)
+        info = Gio.DBusNodeInfo.new_for_xml(XML).interfaces[0]
+        session_bus.register_object(OBJECT_PATH, info, self._method, None, None)
+        session_bus.signal_subscribe(
+            "org.freedesktop.DBus", "org.freedesktop.DBus", "NameOwnerChanged", None, None, 0, self._owner_changed
+        )
+        self.bluez = Bluez(system_bus, self.changed)
+
+    # -- what to show
+
+    def changed(self):
+        if not self.due:
+            self.due = GLib.timeout_add(40, self._update)
+
+    def _update(self):
+        self.due = 0
+        self._follow_connection()
+        state = json.dumps(self.state(), sort_keys=True)
+        if state != self.said:
+            self.said = state
+            self.session.emit_signal(None, OBJECT_PATH, INTERFACE, "StateChanged", GLib.Variant("(s)", (state,)))
+        return False
+
+    def state(self):
+        adapter, radio = self.bluez.adapter()
+        devices = self.bluez.devices()
+        paired = {p: d for p, d in devices.items() if d.get("Paired") and models.is_airpods(d)}
+        found = self._found(devices)
+        path = self.target or self.connected
+        if not adapter:
+            phase = "no-bluetooth"
+        elif not radio.get("Powered"):
+            phase = "off"
+        elif self.step:
+            phase = "connecting"
+        elif self.scanning:
+            phase, path = ("found", found) if found else ("setup", None)
+        elif self.connected:
+            phase = "connected"
+        elif paired:
+            phase, path = "ready", self._favourite(paired)
+        else:
+            phase = "setup"
+        device = devices.get(path)
+        live = phase == "connected"
+        return {
+            "version": __version__,
+            "phase": phase,
+            "step": self.step,
+            "scanning": self.scanning,
+            "nearby": self._nearby(devices) if self.scanning else None,
+            "device": device
+            and {
+                "path": path,
+                "name": device.get("Alias") or device.get("Name") or "AirPods",
+                "model": models.model_name(device),
+            },
+            "paired": len(paired),
+            "battery": self._battery(path) if live else {},
+            "modes": models.modes_for(device) if live and self.mode else [],
+            "mode": self.mode if live else None,
+            "routed": live and self.routed,
+            "error": self.error,
+        }
+
+    def _battery(self, path):
+        if self.battery:
+            return self.battery
+        level = self.bluez.battery(path)
+        return {} if level is None else {"both": {"level": level, "charging": False}}
+
+    def _favourite(self, paired):
+        return self.last if self.last in paired else sorted(paired)[0]
+
+    @staticmethod
+    def _found(devices):
+        """AirPods in pairing mode. RSSI means heard from in this scan; the icon
+        means the audio side has answered, not only the Low Energy advert."""
+        seen = [
+            (d["RSSI"], p)
+            for p, d in devices.items()
+            if not d.get("Paired") and "RSSI" in d and d.get("Icon", "").startswith("audio-") and models.is_airpods(d)
+        ]
+        return max(seen)[1] if seen else None
+
+    @staticmethod
+    def _nearby(devices):
+        adverts = [(d["RSSI"], models.parse_advert(d)) for d in devices.values() if d.get("RSSI", -999) >= CLOSE_BY]
+        adverts = [(rssi, a) for rssi, a in adverts if a]
+        return max(adverts, key=lambda a: a[0])[1]["model"] if adverts else None
+
+    # -- looking for new AirPods
+
+    def scan(self, on, owner=None):
+        if on == self.scanning:
+            self.scan_owner = owner if on else None
+            return
+        path, _ = self.bluez.adapter()
+        if not path:
+            return
+        self.scanning = on
+        self.scan_owner = owner if on else None
+        if self.scan_timer:
+            GLib.source_remove(self.scan_timer)
+            self.scan_timer = 0
+        if on:
+            self.error = None
+            quick = GLib.Variant("(a{sv})", ({"Transport": GLib.Variant("s", "auto")},))
+            self.bluez.call(path, ADAPTER, "SetDiscoveryFilter", quick)
+            self.bluez.call(path, ADAPTER, "StartDiscovery", None, self._scan_started)
+            self.scan_timer = GLib.timeout_add_seconds(SCAN_SECONDS, self._scan_expired)
+        else:
+            self.bluez.call(path, ADAPTER, "StopDiscovery")
+        self.changed()
+
+    def _scan_started(self, _reply, error):
+        if error and self.scanning and "InProgress" not in error_name(error)[0]:
+            self.scan(False)
+            self.error = "scan"
+            self.changed()
+
+    def _scan_expired(self):
+        self.scan_timer = 0
+        self.scan(False)
+        return False
+
+    def _owner_changed(self, _bus, _sender, _path, _iface, _signal, params):
+        name, _old, new = params.unpack()
+        if name == self.scan_owner and not new:
+            self.scan(False)
+
+    # -- connecting: pair, trust, connect, then wait for the sound output
+
+    def connect(self, path):
+        device = self.bluez.devices().get(path)
+        if not device or self.step or not models.is_airpods(device):
+            return
+        self.attempt += 1
+        attempt = self.attempt
+        self.error, self.target = None, path
+        paired = device.get("Paired")
+        self.step = "linking" if paired else "pairing"
+        # A radio that is still searching often misses the reply.
+        pause = 600 if self.scanning else 0
+        self.scan(False)
+
+        def begin():
+            if attempt == self.attempt:
+                self._link(attempt, path) if paired else self._pair(attempt, path)
+            return False
+
+        GLib.timeout_add(pause, begin)
+        self.changed()
+
+    def _pair(self, attempt, path):
+        def paired(_reply, error):
+            self.bluez.pairing = None
+            if attempt != self.attempt:
+                return
+            if error and "AlreadyExists" not in error_name(error)[0]:
+                self._fail(explain(error))
+                return
+            self.step = "linking"
+            self.changed()
+            self._link(attempt, path)
+
+        self.bluez.pairing = path
+        self.bluez.call(path, DEVICE, "Pair", None, paired, 60)
+
+    def _link(self, attempt, path, tries=3):
+        def linked(_reply, error):
+            if attempt != self.attempt:
+                return
+            if error:
+                name, message = error_name(error)
+                if "AlreadyConnected" in name:
+                    pass
+                elif tries > 1 and ("InProgress" in name or "busy" in message):
+                    GLib.timeout_add_seconds(2, again)
+                    return
+                else:
+                    self._fail(explain(error))
+                    return
+            self._await_sound(attempt, path)
+
+        def again():
+            if attempt == self.attempt:
+                self._link(attempt, path, tries - 1)
+            return False
+
+        # Trusted lets them reconnect by themselves when taken out of the case.
+        self.bluez.set(path, DEVICE, "Trusted", GLib.Variant("b", True))
+        self.bluez.call(path, DEVICE, "Connect", None, linked, 45)
+
+    def _await_sound(self, attempt, path):
+        self.step, self.target = "sound", path
+        self.changed()
+        address = self.bluez.devices().get(path, {}).get("Address", "")
+        left = SOUND_SECONDS * 2
+
+        def look():
+            nonlocal left
+            if attempt != self.attempt:
+                return False
+            if self.router.route_to(address):
+                self.routed = True
+                self._settle()
+                return False
+            left -= 1
+            if left % 6 == 0:
+                self.router.use_good_sound(address)
+            if left <= 0:
+                self._no_sound(attempt)
+                return False
+            return True
+
+        self.router.use_good_sound(address)
+        if look():
+            GLib.timeout_add(500, look)
+
+    def _no_sound(self, attempt):
+        def answered(bus, result):
+            try:
+                taken = bus.call_finish(result).unpack()[0]
+            except GLib.Error:
+                taken = False
+            if attempt == self.attempt:
+                self._fail("bluealsa" if taken else "no-sound")
+
+        self.bluez.bus.call(
+            "org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "NameHasOwner",
+            GLib.Variant("(s)", ("org.bluealsa",)), None, 0, 2000, None, answered,
+        )  # fmt: skip
+
+    def _settle(self):
+        self.last = self.target or self.connected
+        self.step = self.target = None
+        self.changed()
+
+    def _fail(self, code):
+        log.warning("could not connect: %s", code)
+        self.attempt += 1
+        self.error = code
+        self.step = self.target = None
+        self.changed()
+
+    # -- AirPods coming and going, whoever asked for it
+
+    def _follow_connection(self):
+        devices = self.bluez.devices()
+        live = [p for p, d in devices.items() if d.get("Connected") and d.get("Paired") and models.is_airpods(d)]
+        if self.connected and self.connected not in live:
+            self._gone()
+        if live and not self.connected:
+            self._arrived(self.target if self.target in live else live[0])
+
+    def _arrived(self, path):
+        self.connected = path
+        self.battery, self.mode = {}, None
+        self.router.watch(True)
+        self.link = Link(self.bluez.devices()[path]["Address"], self._message)
+        if self.target != path:  # they connected by themselves
+            self.scan(False)
+            self.attempt += 1
+            self.error = None
+            self._await_sound(self.attempt, path)
+
+    def _gone(self):
+        self.connected = None
+        self.battery, self.mode = {}, None
+        self.router.watch(False)
+        if self.link:
+            self.link.close()
+            self.link = None
+        if self.routed:
+            self.router.route_back()
+        self.routed = False
+        if self.step == "sound":
+            self._fail("unreachable")
+
+    def _message(self, kind, value):
+        if kind == "battery":
+            self.battery = value
+        else:
+            self.mode = value
+        self.changed()
+
+    def _sound_changed(self):
+        device = self.bluez.devices().get(self.connected)
+        if device:
+            self.router.watch(True)
+            # No output at all means they are on their way out, not that someone
+            # chose another one; _gone() still has to put the old one back.
+            if self.router.sink(device["Address"]):
+                self.routed = self.router.is_playing_to(device["Address"])
+            if self.routed and self.error in ("no-sound", "bluealsa"):
+                self.error = None
+            self.changed()
+
+    # -- requests
+
+    def power_on(self):
+        path, _ = self.bluez.adapter()
+
+        def done(_reply, error):
+            self.error = "power" if error else None
+            self.changed()
+
+        if path:
+            self.bluez.set(path, ADAPTER, "Powered", GLib.Variant("b", True), done)
+
+    def disconnect(self):
+        path = self.connected or self.target
+        self.attempt += 1
+        self.step = self.target = self.error = None
+        if path:
+            self.bluez.call(path, DEVICE, "Disconnect")
+        self.changed()
+
+    def forget(self, path):
+        device = self.bluez.devices().get(path)
+        if device and models.is_airpods(device):
+            self.error = None
+            adapter = path.rsplit("/", 1)[0]
+            self.bluez.call(adapter, ADAPTER, "RemoveDevice", GLib.Variant("(o)", (path,)))
+
+    def set_routing(self, on):
+        device = self.bluez.devices().get(self.connected)
+        if not device:
+            return
+        if on and not self.router.route_to(device["Address"]):
+            self.attempt += 1
+            self.error = None
+            self._await_sound(self.attempt, self.connected)
+            return
+        if not on:
+            self.router.route_back()
+        self._sound_changed()
+
+    def set_mode(self, mode):
+        if mode in aap.MODES.values() and self.link and self.link.send(aap.set_mode(mode)):
+            self.mode = mode  # they confirm, or correct it, a moment later
+            self.changed()
+
+    def free_audio(self):
+        """Turn BlueALSA off, with the desktop asking for a password."""
+        units = [u for u in BLUEALSA_UNITS if subprocess.run(["systemctl", "-q", "is-active", u]).returncode == 0]
+        path = self.connected
+        if not units:
+            return
+
+        def done(process, result):
+            if not process.wait_finish(result) or not process.get_successful():
+                return
+            self.error = None
+            if path:
+                # The AirPods have to reconnect to be offered to PipeWire.
+                self.bluez.call(path, DEVICE, "Disconnect", None, lambda *_: GLib.timeout_add_seconds(2, again))
+
+        def again():
+            self.connect(path)
+            return False
+
+        try:
+            process = Gio.Subprocess.new(["pkexec", "systemctl", "disable", "--now", *units], 0)
+        except GLib.Error as e:
+            log.warning("pkexec: %s", e.message)
+            return
+        process.wait_async(None, done)
+
+    def _method(self, _bus, sender, _path, _iface, method, params, call):
+        args = params.unpack()
+        if method == "GetState":
+            call.return_value(GLib.Variant("(s)", (json.dumps(self.state()),)))
+            return
+        call.return_value(None)
+        if method == "Scan":
+            self.scan(args[0], sender)
+        else:
+            {
+                "PowerOn": self.power_on,
+                "Connect": self.connect,
+                "Disconnect": self.disconnect,
+                "Forget": self.forget,
+                "SetRouting": self.set_routing,
+                "SetNoiseMode": self.set_mode,
+                "FreeAudio": self.free_audio,
+            }[method](*args)
+
+
+def main():
+    logging.basicConfig(level=logging.INFO, format="%(name)s: %(message)s")
+    loop = GLib.MainLoop()
+    status = 0
+
+    def taken(*_):
+        nonlocal status
+        log.error("already running, or no session bus")
+        status = 1
+        loop.quit()
+
+    session = Gio.bus_get_sync(Gio.BusType.SESSION)
+    daemon = Daemon(Gio.bus_get_sync(Gio.BusType.SYSTEM), session)
+    Gio.bus_own_name_on_connection(session, BUS_NAME, Gio.BusNameOwnerFlags.DO_NOT_QUEUE, None, taken)
+    for number in (signal.SIGINT, signal.SIGTERM):
+        GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, number, loop.quit)
+    loop.run()
+    daemon.scan(False)
+    if daemon.link:
+        daemon.link.close()
+    daemon.router.watch(False)
+    return status

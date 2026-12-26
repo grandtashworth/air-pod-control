@@ -1,0 +1,21 @@
+# CLAUDE.md
+
+AirPods on Linux: a user service plus a tray icon, in Python with PyQt6 and
+PyGObject from the distribution. `README.md` says what it does and how to run,
+test and release it.
+
+- Use `/usr/bin/python3`. Conda's has no `gi`.
+- `daemon.py` owns every decision and publishes one JSON state. `panel.py` only
+  draws it. A new state needs words in `panel.py` and an entry in `tests/shots.py`.
+- The daemon never blocks on Bluetooth. Every step checks `self.attempt`, which
+  goes up to abandon what is in flight.
+- BlueZ facts that are easy to break: stop searching before pairing; `RSSI` is
+  how a device heard in this scan is told from a remembered one; `Icon` tells the
+  audio side of AirPods from their Low Energy advert.
+- Match AirPods only. Beats headphones and speakers send the same adverts.
+- BlueALSA is turned off only when the person clicks the button. Some people use it.
+- Never run `tests/flow.sh` or `tests/window.sh` outside `tests/container.sh`:
+  they start a sound server. They refuse if they see a sound card.
+- `Panel.closeEvent` refuses to close, so quit with `app.exit(0)`, not `quit()`.
+- Look at a change: `python3 tests/shots.py /tmp/shots`, then read `sheet-light.png`.
+- After changing the artwork run `packaging/icon.py` and `tests/demo.py`.

@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Air Pod Control
+Comment=AirPods in the notification area
+Exec=air-pod-control --hidden
+Icon=air-pod-control
+Terminal=false
+NoDisplay=true

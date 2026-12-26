@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Air Pod Control
+GenericName=AirPods for Linux
+Comment=Connect AirPods and play this computer's sound through them
+Exec=air-pod-control
+Icon=air-pod-control
+Terminal=false
+Categories=AudioVideo;Audio;
+Keywords=airpods;bluetooth;headphones;earbuds;audio;
+StartupNotify=false

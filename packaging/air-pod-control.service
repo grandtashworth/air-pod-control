@@ -1,0 +1,11 @@
+[Unit]
+Description=Air Pod Control: connects AirPods and routes sound to them
+Documentation=https://github.com/grandtashworth/air-pod-control
+After=pipewire-pulse.service pulseaudio.service
+
+[Service]
+Type=dbus
+BusName=io.github.grandtashworth.AirPodControl
+ExecStart=/usr/bin/air-pod-control --daemon
+Restart=on-failure
+RestartSec=2

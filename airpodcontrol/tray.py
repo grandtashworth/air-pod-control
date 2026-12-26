@@ -1,0 +1,173 @@
+"""The icon in the notification area."""
+
+import logging
+import signal
+import sys
+
+from gi.repository import Gio, GLib
+from PyQt6.QtCore import QTimer
+from PyQt6.QtGui import QCursor, QIcon
+from PyQt6.QtWidgets import QApplication, QMenu, QMessageBox, QSystemTrayIcon
+
+from . import INTERFACE, OBJECT_PATH, TRAY_NAME
+from .art import tray_icon
+from .client import STARTING, Client
+from .panel import Panel
+
+XML = f'<node><interface name="{INTERFACE}.Tray"><method name="Show"/></interface></node>'
+
+
+def wants_stillness():
+    """The desktop's "reduce animations" setting."""
+    source = Gio.SettingsSchemaSource.get_default()
+    name = "org.gnome.desktop.interface"
+    if not source or not source.lookup(name, True):
+        return False
+    return not Gio.Settings.new(name).get_boolean("enable-animations")
+
+
+class Tray:
+    def __init__(self, app):
+        self.state = dict(STARTING)
+        self.icons = {}
+        for on in (False, True):
+            self.icons[on] = QIcon()
+            for size in (22, 24, 32, 48, 64):
+                self.icons[on].addPixmap(tray_icon(on, size))
+        self.icon = QSystemTrayIcon(self.icons[False])
+        self.client = Client(self.changed)
+        self.panel = Panel(self.client, wants_stillness())
+        menu = QMenu()
+        self.open_item = menu.addAction("Open", self.show)
+        self.link_item = menu.addAction("Connect", self.toggle)
+        self.new_item = menu.addAction("Set up other AirPods", self.set_up)
+        menu.addSeparator()
+        # Not quit(): that asks open windows first, and the panel only hides.
+        menu.addAction("Quit", lambda: app.exit(0))
+        self.menu = menu
+        self.icon.setContextMenu(menu)
+        self.icon.activated.connect(self.clicked)
+        self.icon.show()
+        self.changed(self.state)
+
+    def anchor(self):
+        box = self.icon.geometry()  # empty when the desktop draws the icon itself
+        return box.center() if box.width() > 1 and box.height() > 1 else QCursor.pos()
+
+    def clicked(self, reason):
+        if reason in (QSystemTrayIcon.ActivationReason.Trigger, QSystemTrayIcon.ActivationReason.DoubleClick):
+            # Clicking the icon has just taken focus from an open window, and
+            # so begun to close it. That click means close.
+            fading = self.panel.isVisible() and self.panel.fade.endValue() == 0.0
+            if self.panel.isVisible() and not self.panel.peeking:
+                if not fading:
+                    self.panel.dismiss()
+            else:
+                self.show()
+
+    def show(self):
+        self.panel.reveal(self.anchor())
+        self.look()
+
+    def look(self):
+        """Start searching as soon as the instructions are on screen."""
+        if self.state["phase"] == "setup" and not self.state["scanning"] and not self.state["error"]:
+            self.client.call("Scan", True)
+
+    def set_up(self):
+        self.show()
+        self.client.call("Scan", True)
+
+    def toggle(self):
+        if self.state["phase"] == "ready":
+            self.panel.reveal(self.anchor())
+            self.client.call("Connect", self.state["device"]["path"])
+        else:
+            self.client.call("Disconnect")
+
+    def changed(self, state):
+        before, self.state = self.state, state
+        self.panel.present(state)
+        phase = state["phase"]
+        live = phase == "connected"
+        self.icon.setIcon(self.icons[live])
+        self.icon.setToolTip(self.summary())
+        self.link_item.setText("Disconnect" if phase in ("connected", "connecting") else "Connect")
+        self.link_item.setEnabled(phase in ("connected", "connecting", "ready"))
+        self.new_item.setEnabled(phase in ("ready", "setup", "connected"))
+        if phase == before["phase"]:
+            return
+        if self.panel.isVisible():
+            if before["phase"] in ("starting", "off", "no-bluetooth", "ready"):
+                self.look()
+        elif live and before["phase"] == "connecting":
+            self.panel.reveal(self.anchor(), peek=True)
+
+    def summary(self):
+        if self.state["phase"] != "connected":
+            return "Air Pod Control"
+        names = {"left": "L", "right": "R", "case": "Case", "both": "Battery"}
+        levels = [f"{names[k]} {v['level']}%" for k, v in self.state["battery"].items()]
+        return "\n".join(filter(None, [self.state["device"]["name"], "  ".join(levels)]))
+
+
+def main():
+    logging.basicConfig(level=logging.INFO, format="%(name)s: %(message)s")
+    hidden = "--hidden" in sys.argv
+    bus = Gio.bus_get_sync(Gio.BusType.SESSION)
+    # 1: we are the first. Otherwise ask the running one to open its window.
+    reply = bus.call_sync(
+        "org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "RequestName",
+        GLib.Variant("(su)", (TRAY_NAME, 4)), None, 0, -1, None,
+    )  # fmt: skip
+    if reply.unpack()[0] != 1:
+        if not hidden:
+            bus.call_sync(TRAY_NAME, OBJECT_PATH, INTERFACE + ".Tray", "Show", None, None, 0, 5000, None)
+        return 0
+
+    app = QApplication(sys.argv[:1])
+    app.setApplicationName("Air Pod Control")
+    app.setDesktopFileName("air-pod-control")
+    app.setWindowIcon(QIcon.fromTheme("air-pod-control", QIcon(tray_icon(False, 128))))
+    app.setQuitOnLastWindowClosed(False)
+    tray = Tray(app)
+
+    def show(_bus, _sender, _path, _iface, _method, _params, call):
+        call.return_value(None)
+        tray.show()
+
+    bus.register_object(OBJECT_PATH, Gio.DBusNodeInfo.new_for_xml(XML).interfaces[0], show, None, None)
+
+    # Qt normally runs on GLib's loop, which D-Bus needs. Where it does not,
+    # this keeps messages moving.
+    context = GLib.MainContext.default()
+
+    def pump():
+        while context.pending():
+            context.iteration(False)
+
+    pumping = QTimer()
+    pumping.timeout.connect(pump)
+    if "GLIB" not in app.eventDispatcher().metaObject().className().upper():
+        pumping.start(50)
+
+    signal.signal(signal.SIGTERM, lambda *_: app.exit(0))
+    signal.signal(signal.SIGINT, lambda *_: app.exit(0))
+    alive = QTimer()  # lets Python see signals
+    alive.timeout.connect(lambda: None)
+    alive.start(1000)
+    if not hidden:
+        QTimer.singleShot(600, tray.show)
+        if not QSystemTrayIcon.isSystemTrayAvailable():
+            QTimer.singleShot(5000, _no_tray)
+    return app.exec()
+
+
+def _no_tray():
+    if not QSystemTrayIcon.isSystemTrayAvailable():
+        QMessageBox.information(
+            None,
+            "Air Pod Control",
+            "This desktop has no notification area. On GNOME, install the AppIndicator extension to get the icon.\n\n"
+            "Until then, open Air Pod Control from the applications menu.",
+        )
