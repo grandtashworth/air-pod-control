@@ -33,6 +33,7 @@ XML = f"""<node><interface name="{INTERFACE}">
 
 SCAN_SECONDS = 180
 SOUND_SECONDS = 15
+JUDGE_SECONDS = 6  # the music channel can open a little after the telephone one
 CLOSE_BY = -65  # dBm; a case further away is probably someone else's
 BLUEALSA_UNITS = ("bluealsa-aplay", "bluealsa", "bluez-alsa-aplay", "bluez-alsa")
 
@@ -65,6 +66,8 @@ class Daemon:
         self.scan_timer = 0
         self.routed = False
         self.battery = {}
+        self.quality = None
+        self.blocked = False  # BlueALSA has the music channel
         self.mode = None
         self.last = None
         self.link = None
@@ -132,6 +135,8 @@ class Daemon:
             "modes": models.modes_for(device) if live and self.mode else [],
             "mode": self.mode if live else None,
             "routed": live and self.routed,
+            "quality": self.quality if live else None,
+            "blocked": live and self.blocked,
             "error": self.error,
         }
 
@@ -290,14 +295,38 @@ class Daemon:
         if look():
             GLib.timeout_add(500, look)
 
+    def _judge(self, path):
+        """Say so if this is telephone quality, and whether BlueALSA is why."""
+        device = self.bluez.devices().get(path)
+        if not device or path != self.connected:
+            return False
+        self.quality = self.router.quality(device["Address"])
+        if self.quality != "telephone":
+            self.blocked = False
+            self.changed()
+            return False
+
+        def answered(taken):
+            if path == self.connected and self.quality == "telephone":
+                self.blocked = taken
+                self.changed()
+
+        self._ask_bluealsa(answered)
+        return False
+
     def _no_sound(self, attempt):
-        def answered(bus, result):
-            try:
-                taken = bus.call_finish(result).unpack()[0]
-            except GLib.Error:
-                taken = False
+        def answered(taken):
             if attempt == self.attempt:
                 self._fail("bluealsa" if taken else "no-sound")
+
+        self._ask_bluealsa(answered)
+
+    def _ask_bluealsa(self, then):
+        def answered(bus, result):
+            try:
+                then(bus.call_finish(result).unpack()[0])
+            except GLib.Error:
+                then(False)
 
         self.bluez.bus.call(
             "org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "NameHasOwner",
@@ -306,6 +335,7 @@ class Daemon:
 
     def _settle(self):
         self.last = self.target or self.connected
+        GLib.timeout_add_seconds(JUDGE_SECONDS, self._judge, self.last)
         self.step = self.target = None
         self.changed()
 
@@ -338,7 +368,8 @@ class Daemon:
             self._await_sound(self.attempt, path)
 
     def _gone(self):
-        self.connected = None
+        self.connected = self.quality = None
+        self.blocked = False
         self.battery, self.mode = {}, None
         self.router.watch(False)
         if self.link:
@@ -367,6 +398,8 @@ class Daemon:
                 self.routed = self.router.is_playing_to(device["Address"])
             if self.routed and self.error in ("no-sound", "bluealsa"):
                 self.error = None
+            if self.quality:  # judged once already, so keep it up to date
+                self._judge(self.connected)
             self.changed()
 
     # -- requests

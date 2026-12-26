@@ -25,6 +25,8 @@ SHOTS = {
     "found": ({"phase": "found", "scanning": True}, 1.5),
     "connecting": ({"phase": "connecting", "step": "sound"}, 1.5),
     "connected": ({"phase": "connected", "battery": LEVELS, "modes": MODES, "mode": "adaptive", "routed": True}, 3),
+    "telephone": ({"phase": "connected", "battery": LEVELS, "modes": MODES, "mode": "off", "routed": True,
+                   "quality": "telephone", "blocked": True}, 3),
     "elsewhere": ({"phase": "connected", "battery": {"both": {"level": 70, "charging": False}}}, 3),
     "ready": ({"phase": "ready"}, 2),
     "off": ({"phase": "off", "device": None}, 1),

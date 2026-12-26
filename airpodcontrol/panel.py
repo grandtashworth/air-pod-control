@@ -21,7 +21,7 @@ PROBLEMS = {
     "stale": ("Your AirPods were reset", "They no longer know this computer. Set them up again."),
     "no-support": ("Bluetooth sound is missing", "Install libspa-0.2-bluetooth (Debian, Ubuntu) or pipewire-pulseaudio (Fedora), then log in again."),
     "no-sound": ("Connected, but no sound output", "The sound system hasn’t offered your AirPods. Try again, or log out and back in."),
-    "bluealsa": ("BlueALSA has your AirPods", "That audio service takes Bluetooth sound before the desktop can. Turning it off fixes this."),
+    "bluealsa": ("BlueALSA has your AirPods", "This older audio service takes their music channel. Turning it off gives you full quality, but anything you set up to use it will stop."),
     "scan": ("Bluetooth couldn’t search", "Turn Bluetooth off and on, then try again."),
     "power": ("Bluetooth wouldn’t turn on", "It may be blocked by a switch or by airplane mode."),
     "failed": ("That didn’t work", "Put both AirPods in the case, close it, open it, then try again."),
@@ -427,7 +427,16 @@ class Panel(QWidget):
                 note = "Connected. Sound is playing somewhere else."
                 main = ("Play sound here", lambda: call("SetRouting", True))
             link = ("Disconnect", lambda: call("Disconnect"))
+            if state["routed"] and state.get("quality") == "call":
+                note = "In a call. Music quality returns afterwards."
+            elif state["routed"] and state.get("quality") == "telephone":
+                note = "Playing, but only in telephone quality."
+                if state.get("blocked"):
+                    second, main = None, ("Get full quality", lambda: self._explain(True))
 
+        self.explaining = self.explaining and phase == "connected" and bool(state.get("blocked"))
+        if self.explaining:
+            error = "bluealsa"
         if error and phase in ("setup", "off", "ready", "connected"):
             title, note = PROBLEMS.get(error, PROBLEMS["failed"])
             steps, hint = [], ""
@@ -435,6 +444,8 @@ class Panel(QWidget):
                 link = None  # it changes the steps, which are not showing
             if error == "bluealsa":
                 main, second = ("Turn off BlueALSA", lambda: call("FreeAudio")), None
+                if self.explaining:
+                    link = ("Not now", lambda: self._explain(False))
             elif error == "stale":
                 main = ("Set up again", lambda: (call("Forget", path), call("Scan", True)))
             elif phase in ("ready", "setup"):
@@ -460,6 +471,12 @@ class Panel(QWidget):
         if self.still:
             self.scene.jump()
         self.update()
+
+    explaining = False
+
+    def _explain(self, on):
+        self.explaining = on
+        self.present(self.state)
 
     def _other_case(self):
         self.has_button = not self.has_button

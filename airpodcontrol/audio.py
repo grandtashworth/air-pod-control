@@ -56,6 +56,17 @@ class Router:
     def is_playing_to(self, address):
         return _belongs(self._default(), address, ("bluez_output", "bluez_sink"))
 
+    def quality(self, address):
+        """"music"; "call" while the microphone holds the telephone profile;
+        "telephone" if that is the only one there is; None if there is no card."""
+        for card in _list("cards"):
+            if _belongs(card["name"], address, ("bluez_card",)):
+                if card.get("active_profile", "").startswith("a2dp"):
+                    return "music"
+                good = [p for n, p in card.get("profiles", {}).items() if n.startswith("a2dp") and p.get("available", True)]
+                return "call" if good else "telephone"
+        return None
+
     def use_good_sound(self, address):
         """Leave the telephone-quality profile, if that is where it started."""
         for card in _list("cards"):
@@ -145,7 +156,7 @@ class Router:
                 self._events = None
                 GLib.timeout_add_seconds(2, self._rewatch)
                 return
-            if ("on server" in text or "on sink #" in text) and not self._pending:
+            if any(w in text for w in ("on server", "on sink #", "on card")) and not self._pending:
                 self._pending = GLib.timeout_add(250, self._notify)
             self._read(process, stream)
 

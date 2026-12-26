@@ -49,9 +49,10 @@ air-pod-control --status                      # what the service knows
 journalctl --user -u air-pod-control          # what it has been doing
 ```
 
-**BlueALSA has your AirPods.** BlueALSA is an older audio service that can take
-Bluetooth sound before PipeWire or PulseAudio sees it. The window offers to turn
-it off, after asking for your password. To have it back:
+**Telephone quality, or no sound, because of BlueALSA.** BlueALSA is an older
+audio service that can take the music channel before PipeWire or PulseAudio
+sees it. The window notices and offers to turn it off, after asking for your
+password. Anything you set up to use BlueALSA stops too. To have it back:
 `sudo systemctl enable --now bluealsa`.
 
 **Pairing fails every time.** Some Bluetooth adapters pair with AirPods only in

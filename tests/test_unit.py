@@ -3,12 +3,14 @@
 import os
 import socket
 import unittest
+from unittest import mock
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from gi.repository import GLib
 
 from airpodcontrol import aap, models
+from airpodcontrol.audio import Router
 from airpodcontrol.link import Link
 
 
@@ -69,6 +71,19 @@ class Models(unittest.TestCase):
     def test_other_apple_adverts(self):
         for data in (b"", b"\x10\x05\x01", b"\x07\x19", bytes(30), bytes.fromhex("0719011120") + bytes(22)):
             self.assertIsNone(models.parse_advert({"ManufacturerData": {0x4C: data}}))
+
+
+class Quality(unittest.TestCase):
+    def judge(self, active, *names):
+        card = {"name": "bluez_card.AA_BB", "active_profile": active, "profiles": {n: {"available": True} for n in names}}
+        with mock.patch("airpodcontrol.audio._list", return_value=[{"name": "alsa_card.x"}, card]):
+            return Router(None).quality("AA:BB")
+
+    def test_what_the_card_offers(self):
+        self.assertEqual(self.judge("a2dp-sink-aac", "off", "a2dp-sink-aac", "headset-head-unit"), "music")
+        self.assertEqual(self.judge("headset-head-unit", "off", "a2dp-sink", "headset-head-unit"), "call")
+        # What PipeWire really showed with BlueALSA holding the music channel.
+        self.assertEqual(self.judge("headset-head-unit", "off", "headset-head-unit-cvsd", "headset-head-unit"), "telephone")
 
 
 class SideChannel(unittest.TestCase):
@@ -137,9 +152,10 @@ class Window(unittest.TestCase):
                     self.assertFalse(a is not b and a.geometry().intersects(b.geometry()), extra)
             for button in (panel.main, panel.second, panel.link):
                 if button.isVisible():
-                    before = len(calls), panel.steps[1].text()
+                    seen = lambda: (len(calls), panel.steps[1].text(), panel.title.text())  # noqa: E731
+                    before = seen()
                     button.click()
-                    self.assertNotEqual((len(calls), panel.steps[1].text()), before, extra)
+                    self.assertNotEqual(seen(), before, extra)
         panel.hide()
 
     def test_the_instructions_fit_the_case(self):
