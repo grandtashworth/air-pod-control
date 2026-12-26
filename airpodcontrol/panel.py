@@ -47,6 +47,15 @@ CODEC_TIPS = {
 }
 
 
+def whereabouts(places):
+    """"Left is out", or None when both are worn or nothing is known."""
+    words = {"out": "out", "case": "in the case"}
+    away = {side: words[p] for side, p in places.items() if p in words}
+    if len(away) == 2 and len(set(away.values())) == 1:
+        return f"Both are {away['left']}"
+    return ", ".join(f"{side} is {away[side]}" for side in ("left", "right") if side in away).capitalize() or None
+
+
 def user_of_mic(state):
     name = (state.get("mic") or {}).get("app") or "A program"
     return name if len(name) <= 20 else name[:19] + "…"
@@ -562,7 +571,8 @@ class Panel(QWidget):
         else:
             title = name
             if state["routed"]:
-                note = "Your sound is playing here."
+                away = whereabouts(state.get("places", {}))
+                note = f"{away}." if away else "Your sound is playing here."
                 second = ("Use speakers", lambda: call("SetRouting", False))
             else:
                 note = "Connected. Sound is playing somewhere else."
@@ -741,6 +751,8 @@ class Panel(QWidget):
             pose = {"open": 0.0 if self.state.get("error") else 1.0}
         elif phase == "connected":
             pose = {"open": 1.0, "rise": 1.0, "case": 0.0, "music": float(self.state["routed"])}
+            for side, place in self.state.get("places", {}).items():
+                pose[side] = Scene.PRESENCE.get(place, 1.0)
         self.scene.aim(**pose)
 
     def _light_step(self, active):

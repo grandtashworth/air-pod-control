@@ -86,7 +86,7 @@ class Daemon:
         self.mic = None  # what the window shows about it
         self.mic_tried = False  # once per connection; after that it is up to the person
         self.last = None
-        self.places = []  # where each AirPod is: ear, out or case
+        self.places = {}  # left and right: ear, out or case
         self.since = 0.0  # when they connected
         self.parting = False  # we hung up, so do not call back
         self.calls = []  # waits left while calling back
@@ -153,6 +153,7 @@ class Daemon:
             },
             "paired": len(paired),
             "battery": self._battery(path) if live else {},
+            "places": self.places if live else {},
             "modes": models.modes_for(device) if live and self.mode else [],
             "mode": self.mode if live else None,
             "routed": live and self.routed,
@@ -443,7 +444,7 @@ class Daemon:
         self.connected = path
         self.since = time.monotonic()
         self.parting = False
-        self.battery, self.mode, self.places = {}, None, []
+        self.battery, self.mode, self.places = {}, None, {}
         self.router.watch(True)
         self.link = Link(self.bluez.devices()[path]["Address"], self._message)
         if self.target != path:  # they connected by themselves
@@ -455,7 +456,7 @@ class Daemon:
     def _should_call_back(self):
         now = time.monotonic()
         self.returns = [t for t in self.returns if now - t < 180]
-        put_away = self.places == ["case", "case"]
+        put_away = set(self.places.values()) == {"case"}
         return not self.parting and not put_away and now - self.since < FRESH_SECONDS and len(self.returns) < 3
 
     def _call_back(self, path):

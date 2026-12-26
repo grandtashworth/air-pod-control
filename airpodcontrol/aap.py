@@ -31,6 +31,16 @@ def set_mode(mode):
     return _CONTROL + bytes([_LISTENING_MODE, code, 0, 0, 0])
 
 
+def order(packet):
+    """Which AirPod a battery message names first. Places come in that order,
+    without saying whose they are."""
+    if not packet.startswith(_BATTERY) or len(packet) < 7:
+        return None
+    parts = [_PARTS.get(packet[7 + i * 5]) for i in range(packet[6]) if 7 + i * 5 < len(packet)]
+    sides = [p for p in parts if p in ("left", "right")]
+    return sides if len(sides) == 2 else None
+
+
 def parse(packet):
     """Return ("battery", {...}), ("mode", name), ("places", [one for each AirPod]),
     or None for anything else."""

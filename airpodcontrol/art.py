@@ -299,7 +299,10 @@ class Scene:
         "waves": 0.0,  # searching or connecting
         "music": 0.0,  # sound is playing
         "dim": 0.0,
+        "left": 1.0,  # how present each bud is: worn, out, or in the case
+        "right": 1.0,
     }
+    PRESENCE = {"ear": 1.0, "out": 0.42, "case": 0.12}
 
     def __init__(self):
         self.now = dict(self.REST)
@@ -350,7 +353,7 @@ class Scene:
                 self._rear(p, art, n)
             p.restore()
         if rise > 0.02:
-            self._buds(p, art, rise, t)
+            self._buds(p, art, rise, t, n["left"], n["right"])
         p.restore()
 
     def _lid(self, p, art, stretch):
@@ -440,9 +443,11 @@ class Scene:
             p.drawEllipse(at, 3.4, 3.4)
 
     @staticmethod
-    def _buds(p, art, rise, t):
-        for side in (-1, 1):
+    def _buds(p, art, rise, t, left=1.0, right=1.0):
+        for side, here in ((-1, clamp(left)), (1, clamp(right))):
             p.save()
+            p.setOpacity(p.opacity() * here)
+            p.translate(0, 16 * (1 - here))
             bob = math.sin(t * 1.7 + side * 0.7) * 3.2 * smooth(rise)
             x = side * (33 + 32 * rise)
             y = 6 - 74 * math.sin(math.pi * clamp(rise)) * 0.35 + bob
@@ -483,7 +488,7 @@ class Scene:
                 p.drawLine(QPointF(x, 6 - h / 2), QPointF(x, 6 + h / 2))
 
 
-def tray_icon(connected, size=64, badge=None):
+def tray_icon(connected, size=64, badge=None, left="ear", right="ear"):
     """A pair of buds that reads on a light panel and on a dark one, with a dot
     when connected or a battery when one is "low" or "critical"."""
     image = QImage(size, size, QImage.Format.Format_ARGB32_Premultiplied)
@@ -491,9 +496,10 @@ def tray_icon(connected, size=64, badge=None):
     p = QPainter(image)
     p.setRenderHint(QPainter.RenderHint.Antialiasing)
     p.scale(size / 64, size / 64)
-    p.setOpacity(1.0 if connected else 0.72)
     bud = _bud_path()
-    for side in (-1, 1):
+    for side, place in ((-1, left), (1, right)):
+        # Out: faded. In the case: only a trace, so the gap reads as a gap.
+        p.setOpacity({"ear": 1.0, "out": 0.4, "case": 0.12}.get(place, 1.0) if connected else 0.72)
         shape = QTransform().translate(32 + side * 9.5, 26.5).scale(side * 0.6, 0.6).map(bud)
         p.setPen(QPen(rgba(20, 24, 34, 0.55), 3.4, join=Qt.PenJoinStyle.RoundJoin))
         p.drawPath(shape)

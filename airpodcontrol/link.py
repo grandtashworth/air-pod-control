@@ -37,6 +37,7 @@ class Link:
         self._sources = []
         self._tries = 0
         self._closed = False
+        self._order = ["right", "left"]
         self._start()
 
     def _start(self):
@@ -102,6 +103,9 @@ class Link:
             self._ready = True
             self._ask()  # they ignore anything sent before this
         message = aap.parse(packet)
+        self._order = aap.order(packet) or self._order
+        if message and message[0] == "places":
+            message = "places", dict(zip(self._order, message[1]))
         if message:
             self._told = self._told or message[0] == "battery"
             self.on_message(*message)

@@ -13,7 +13,7 @@ from . import INTERFACE, OBJECT_PATH, TRAY_NAME
 from .art import tray_icon
 from .battery import Watcher
 from .client import STARTING, Client
-from .panel import Panel, percent
+from .panel import Panel, percent, whereabouts
 
 XML = f'<node><interface name="{INTERFACE}.Tray"><method name="Show"/></interface></node>'
 
@@ -32,12 +32,8 @@ class Tray:
         self.state = dict(STARTING)
         self.spot = None  # where the icon was last clicked
         self.icons = {}
-        for look in ((False, None), (True, None), (True, "low"), (True, "critical")):
-            self.icons[look] = QIcon()
-            for size in (22, 24, 32, 48, 64):
-                self.icons[look].addPixmap(tray_icon(look[0], size, look[1]))
         self.watcher = Watcher()
-        self.icon = QSystemTrayIcon(self.icons[False, None])
+        self.icon = QSystemTrayIcon(self.look_of(False))
         self.icon.messageClicked.connect(self.show)
         self.client = Client(self.changed)
         self.panel = Panel(self.client, wants_stillness())
@@ -55,6 +51,16 @@ class Tray:
         self.icon.activated.connect(self.clicked)
         self.icon.show()
         self.changed(self.state)
+
+    def look_of(self, connected, badge=None, places=None):
+        """The icon for a situation, drawn the first time it is needed."""
+        places = places or {}
+        look = connected, badge, places.get("left", "ear"), places.get("right", "ear")
+        if look not in self.icons:
+            self.icons[look] = QIcon()
+            for size in (22, 24, 32, 48, 64):
+                self.icons[look].addPixmap(tray_icon(connected, size, *look[1:]))
+        return self.icons[look]
 
     def anchor(self):
         box = self.icon.geometry()
@@ -115,9 +121,10 @@ class Tray:
         phase = state["phase"]
         live = phase == "connected"
         badge, message = self.watcher.look(state["battery"]) if live else (None, None)
-        self.icon.setIcon(self.icons[live, badge])
+        icon = self.look_of(live, badge, state["places"] if live else None)
+        self.icon.setIcon(icon)
         if message:
-            self.icon.showMessage(message, "Time for a charge.", self.icons[live, badge], 8000)
+            self.icon.showMessage(message, "Time for a charge.", icon, 8000)
         self.icon.setToolTip(self.summary())
         self.link_item.setText("Disconnect" if phase in ("connected", "connecting") else "Connect")
         self.link_item.setEnabled(phase in ("connected", "connecting", "ready"))
@@ -137,7 +144,7 @@ class Tray:
             return "Air Pod Control"
         names = {"left": "L", "right": "R", "case": "Case", "both": "Battery"}
         levels = [f"{names[k]} {percent(v)}" for k, v in self.state["battery"].items() if v["level"] is not None]
-        return "\n".join(filter(None, [self.state["device"]["name"], "  ".join(levels)]))
+        return "\n".join(filter(None, [self.state["device"]["name"], "  ".join(levels), whereabouts(self.state["places"])]))
 
 
 def main():

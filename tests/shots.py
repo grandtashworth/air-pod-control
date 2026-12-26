@@ -38,6 +38,8 @@ SHOTS = {
     "mic-test": ({**MIC, "page": "on_mic", "testing": True}, 3),
     "mic-used": ({**MIC, "battery": LEVELS, "modes": MODES, "mode": "off", "quality": "call",
                   "mic": {"on": True, "other": "Webcam C930e", "app": "Google Chrome"}}, 3),
+    "one-out": ({"phase": "connected", "battery": WORN, "modes": MODES, "mode": "transparency", "routed": True,
+                 "places": {"left": "out", "right": "ear"}}, 3),
     "telephone": ({"phase": "connected", "battery": LEVELS, "modes": MODES, "mode": "off", "routed": True,
                    "quality": "telephone", "blocked": True}, 3),
     "tune-telephone": ({**TUNED, "quality": "telephone", "blocked": True}, 3),
@@ -92,11 +94,11 @@ if __name__ == "__main__":
             picture.save(f"{out}/{name}-{'dark' if dark else 'light'}.png")
             pictures.append(picture)
         w, h = pictures[0].width() // 2, pictures[0].height() // 2
-        sheet = QImage(w * 11, h * 2, QImage.Format.Format_RGB32)
+        sheet = QImage(w * 12, h * 2, QImage.Format.Format_RGB32)
         sheet.fill(QColor("#3c4a68" if dark else "#b9c8e6"))
         p = QPainter(sheet)
         p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
         for i, picture in enumerate(pictures):
-            p.drawPixmap(QRectF(i % 11 * w, i // 11 * h, w, h), QPixmap(picture), QRectF(picture.rect()))
+            p.drawPixmap(QRectF(i % 12 * w, i // 12 * h, w, h), QPixmap(picture), QRectF(picture.rect()))
         p.end()
         sheet.save(f"{out}/sheet-{'dark' if dark else 'light'}.png")

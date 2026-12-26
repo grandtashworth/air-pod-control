@@ -95,6 +95,34 @@ class Batteries(unittest.TestCase):
         self.assertEqual(d.battery["case"], {"level": 64, "charging": False, "old": True})
 
 
+class Places(unittest.TestCase):
+    def test_which_is_which(self):
+        # From a real AirPods Pro 3, right named first; the left was taken out.
+        battery = bytes.fromhex("0400040004000302015f020104015f02010801000401")
+        self.assertEqual(aap.order(battery), ["right", "left"])
+        swapped = bytes.fromhex("04000400040003" "04015f0201" "02015f0401" "0801000401")  # fmt: skip
+        self.assertEqual(aap.order(swapped), ["left", "right"])  # even with one asleep
+        self.assertIsNone(aap.order(aap.NOTIFY))
+        link, got = Link.__new__(Link), []
+        link._order, link._ready, link._told, link._tries = ["right", "left"], True, False, 0
+        link.on_message = lambda *m: got.append(m)
+        for packet in (battery, "0400040006000001", swapped, "0400040006000001"):
+            packet = packet if isinstance(packet, bytes) else bytes.fromhex(packet)
+            link._socket = mock.Mock(recv=lambda _, p=packet: p)
+            link._readable(None, None)
+        self.assertEqual(got[1], ("places", {"right": "ear", "left": "out"}))
+        self.assertEqual(got[3], ("places", {"left": "ear", "right": "out"}))
+
+    def test_words(self):
+        from airpodcontrol.panel import whereabouts
+
+        self.assertIsNone(whereabouts({}))
+        self.assertIsNone(whereabouts({"left": "ear", "right": "ear"}))
+        self.assertEqual(whereabouts({"left": "out", "right": "ear"}), "Left is out")
+        self.assertEqual(whereabouts({"left": "out", "right": "case"}), "Left is out, right is in the case")
+        self.assertEqual(whereabouts({"left": "case", "right": "case"}), "Both are in the case")
+
+
 class LowBattery(unittest.TestCase):
     def test_says_each_step_once(self):
         watcher = Watcher()
@@ -127,7 +155,7 @@ class CallingBack(unittest.TestCase):
 
         def would(places=("ear", "ear"), age=6, parting=False, returns=()):
             d, now = Daemon.__new__(Daemon), time.monotonic()
-            d.places, d.since, d.parting, d.returns = list(places), now - age, parting, [now - r for r in returns]
+            d.places, d.since, d.parting, d.returns = dict(zip(("left", "right"), places)), now - age, parting, [now - r for r in returns]
             return d._should_call_back()
 
         self.assertTrue(would())
