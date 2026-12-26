@@ -21,6 +21,13 @@ class Protocol(unittest.TestCase):
             "case": {"level": 17, "charging": False},
         }))  # fmt: skip
 
+    def test_airpods_pro_3_in_the_ears(self):
+        packet = bytes.fromhex("04000400040003020161020104016202010801000401")
+        self.assertEqual(aap.parse(packet), ("battery", {
+            "right": {"level": 97, "charging": False},
+            "left": {"level": 98, "charging": False},
+        }))  # fmt: skip
+
     def test_a_missing_part_is_left_out(self):
         packet = bytes.fromhex("04000400040002 0201500201 0801000401".replace(" ", ""))
         self.assertEqual(aap.parse(packet), ("battery", {"right": {"level": 80, "charging": False}}))

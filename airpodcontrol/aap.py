@@ -8,7 +8,8 @@ PSM = 0x1001
 
 HANDSHAKE = bytes.fromhex("00000400010002000000000000000000")
 FEATURES = bytes.fromhex("040004004d00ff00000000000000")
-NOTIFY = bytes.fromhex("040004000f00fffffeff")
+# AirPods Pro 3 leave battery levels out if any of these bits is clear.
+NOTIFY = bytes.fromhex("040004000f00ffffffff")
 
 _HEADER = bytes.fromhex("04000400")
 _BATTERY = _HEADER + b"\x04\x00"
