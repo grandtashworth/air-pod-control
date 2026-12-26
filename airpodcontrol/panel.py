@@ -431,6 +431,8 @@ class Panel(QWidget):
         if error and phase in ("setup", "off", "ready", "connected"):
             title, note = PROBLEMS.get(error, PROBLEMS["failed"])
             steps, hint = [], ""
+            if phase == "setup":
+                link = None  # it changes the steps, which are not showing
             if error == "bluealsa":
                 main, second = ("Turn off BlueALSA", lambda: call("FreeAudio")), None
             elif error == "stale":
