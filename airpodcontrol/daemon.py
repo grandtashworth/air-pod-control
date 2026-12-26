@@ -29,6 +29,7 @@ XML = f"""<node><interface name="{INTERFACE}">
 <method name="SetNoiseMode"><arg type="s" name="mode" direction="in"/></method>
 <method name="FreeAudio"/>
 <method name="Measure"/>
+<method name="SetMicrophone"><arg type="b" name="on" direction="in"/></method>
 <method name="SetCodec"><arg type="s" name="codec" direction="in"/></method>
 <method name="Reconnect"/>
 <signal name="StateChanged"><arg type="s"/></signal>
@@ -76,6 +77,8 @@ class Daemon:
         self.codecs, self.codec = [], None
         self.health = None  # only while someone is looking
         self.late_before = None
+        self.mic = None  # what the window shows about it
+        self.mic_tried = False  # once per connection; after that it is up to the person
         self.last = None
         self.link = None
         self.said = None
@@ -144,6 +147,7 @@ class Daemon:
             "routed": live and self.routed,
             "quality": self.quality if live else None,
             "blocked": live and self.blocked,
+            "mic": self.mic if live else None,
             "codecs": self.codecs if live else [],
             "codec": self.codec if live else None,
             "health": self.health if live else None,
@@ -313,6 +317,12 @@ class Daemon:
         self.quality = self.router.quality(device["Address"])
         found, self.codec = self.router.codecs(device["Address"])
         self.codecs = [c for c in ("sbc", "aac", "sbcxq") if c in found]
+        if not self.mic_tried:
+            self.mic_tried = True
+            # Only where the mode changes by itself, or music would suffer all day.
+            if self.router.wants_mic() and self.quality != "telephone":
+                self.router.mic_on(device["Address"])
+        self._look_at_mic(device["Address"])
         if self.quality != "telephone":
             self.blocked = False
             self.changed()
@@ -325,6 +335,47 @@ class Daemon:
 
         self._ask_bluealsa(answered)
         return False
+
+    def _look_at_mic(self, address):
+        if not self.router.mic(address) and self.mic and self.mic["on"] and self.quality != "music":
+            return  # changing mode, or on their way out; _gone() needs to know it was on
+        other = self.router.other_mic()
+        self.mic = {
+            "on": self.router.mic_is_on(address),
+            "other": other and (other.get("description") or other["name"]),
+            "app": self.router.listener(address),
+        }
+
+    def set_microphone(self, on):
+        path = self.connected
+        device = self.bluez.devices().get(path)
+        if not device:
+            return
+        address, left = device["Address"], 10
+        self.router.set_wants_mic(on)
+        if not on:
+            self.router.mic_off()
+            if self.quality == "call" and not self.router.listener(address):
+                self.router.use_good_sound(address)
+            self._judge(path)
+            return
+        if not self.router.mic(address):
+            self.router.open_telephone(address)
+
+        def use():
+            nonlocal left
+            left -= 1
+            if path != self.connected:
+                return False
+            if self.router.mic_on(address):
+                if self.routed:
+                    self.router.route_to(address)
+                self._judge(path)
+                return False
+            return left > 0
+
+        if use():
+            GLib.timeout_add(500, use)
 
     def _no_sound(self, attempt):
         def answered(taken):
@@ -390,7 +441,10 @@ class Daemon:
             self.link = None
         if self.routed:
             self.router.route_back()
-        self.routed = False
+        if self.mic and self.mic["on"]:
+            self.router.mic_off()
+        self.routed = self.mic_tried = False
+        self.mic = None
         if self.step == "sound":
             self._fail("unreachable")
 
@@ -419,7 +473,7 @@ class Daemon:
                 self.routed = self.router.is_playing_to(device["Address"])
             if self.routed and self.error in ("no-sound", "bluealsa"):
                 self.error = None
-            if self.quality:  # judged once already, so keep it up to date
+            if self.mic_tried:  # judged once already, so keep it up to date
                 self._judge(self.connected)
             self.changed()
 
@@ -564,6 +618,7 @@ class Daemon:
                 "SetNoiseMode": self.set_mode,
                 "FreeAudio": self.free_audio,
                 "Measure": self.measure,
+                "SetMicrophone": self.set_microphone,
                 "SetCodec": self.set_codec,
                 "Reconnect": self.reconnect,
             }[method](*args)

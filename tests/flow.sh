@@ -13,4 +13,6 @@ wireplumber >"$HOME/wp.log" 2>&1 &
 pipewire-pulse >"$HOME/pulse.log" 2>&1 &
 for _ in $(seq 50); do pactl info >/dev/null 2>&1 && break; sleep 0.2; done
 for name in speakers other; do pactl load-module module-null-sink sink_name=$name >/dev/null; done
+for name in webcam line-in; do pactl load-module module-null-sink sink_name=$name media.class=Audio/Source/Virtual >/dev/null; done
+pactl set-default-source webcam
 python3 -m unittest -v tests.test_flow

@@ -13,7 +13,7 @@ import unittest
 from gi.repository import Gio, GLib
 
 from airpodcontrol import BUS_NAME, INTERFACE, OBJECT_PATH
-from tests.fake_bluez import ADAPTER, HCI, PODS, SINK, FakeBluez
+from tests.fake_bluez import ADAPTER, HCI, MIC, PODS, SINK, FakeBluez
 
 assert os.environ.get("AIR_POD_TEST_BUS"), "run tests/flow.sh"
 
@@ -107,8 +107,20 @@ class Flow(unittest.TestCase):
         self.call("SetRouting", "(b)", True)
         self.until("AirPods again", lambda: self.state["routed"])
 
+        mic = lambda: pactl("get-default-source")  # noqa: E731
+        self.until("the microphone follows too", lambda: self.state["mic"] and self.state["mic"]["on"] and mic() == MIC, 12)
+        call = subprocess.Popen(["parec", "--client-name=Meeting", "/dev/null"])
+        self.addCleanup(call.wait)
+        self.addCleanup(call.terminate)
+        self.until("names the program that listens", lambda: self.state["mic"]["app"] == "Meeting")
+        self.call("SetMicrophone", "(b)", False)
+        self.until("back to the webcam on request", lambda: not self.state["mic"]["on"] and mic() == "webcam")
+        self.call("SetMicrophone", "(b)", True)
+        self.until("and to the AirPods again", lambda: self.state["mic"]["on"] and mic() == MIC)
+
         self.bluez.leave()
         self.until("AirPods put away", phase("ready"))
+        self.until("the webcam is the microphone again", lambda: mic() == "webcam")
         self.until("sound returns to the speakers", lambda: self.default() == "speakers" and self.player_is_on("speakers"))
         self.bluez.arrive()
         self.until("they connect by themselves and sound follows", lambda: self.state["phase"] == "connected" and self.state["routed"] and self.player_is_on(SINK))

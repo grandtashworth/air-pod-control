@@ -202,7 +202,7 @@ class Window(unittest.TestCase):
         from PyQt6.QtWidgets import QApplication
 
         from airpodcontrol.panel import PROBLEMS, Panel
-        from tests.shots import BASE, SHOTS
+        from tests.shots import BASE, SHOTS, turn_to
 
         self.app = QApplication.instance() or QApplication([])
         calls = []
@@ -215,18 +215,18 @@ class Window(unittest.TestCase):
         states = [extra for extra, _ in SHOTS.values()]
         states += [{"phase": p, "error": e} for e in PROBLEMS for p in ("setup", "off", "ready", "connected")]
         for extra in states:
-            panel.tuning = extra.get("tuning", False)
+            turn_to(panel, extra)
             panel.present({**BASE, **extra})
             panel.show()
             self.app.processEvents()
-            shown = [w for w in panel.children() if w.isWidgetType() and w.isVisible() and w not in (panel.cross, panel.bars)]
+            shown = [w for w in panel.children() if w.isWidgetType() and w.isVisible() and w not in (panel.cross, panel.bars, panel.capsule)]
             for a in shown:
                 self.assertGreaterEqual(a.height(), a.minimumSizeHint().height(), extra)
                 for b in shown:
                     self.assertFalse(a is not b and a.geometry().intersects(b.geometry()), extra)
             for button in (panel.main, panel.second, panel.link):
                 if button.isVisible():
-                    seen = lambda: (len(calls), panel.steps[1].text(), panel.title.text())  # noqa: E731
+                    seen = lambda: (len(calls), panel.steps[1].text(), panel.title.text(), panel.second.text())  # noqa: E731
                     before = seen()
                     button.click()
                     self.assertNotEqual(seen(), before, extra)

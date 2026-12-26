@@ -1,5 +1,6 @@
 """Draw every state of the window: python3 tests/shots.py outdir"""
 
+import math
 import os
 import sys
 
@@ -20,6 +21,8 @@ WORN = {"left": {"level": 95, "charging": False}, "right": {"level": 95, "chargi
         "case": {"level": 64, "charging": False, "old": True}}  # fmt: skip
 MODES = ["off", "transparency", "adaptive", "cancel"]
 TUNED = {"phase": "connected", "routed": True, "tuning": True, "health": {"signal": "strong", "late": 0}}
+MIC = {"phase": "connected", "routed": True, "quality": "music",
+       "mic": {"on": True, "other": "Webcam C930e Analog Stereo", "app": None}}  # fmt: skip
 SHOTS = {
     "setup-lid": ({"phase": "setup", "scanning": True, "device": None, "paired": 0}, 2.5),
     "setup-button": ({"phase": "setup", "scanning": True, "device": None, "paired": 0, "nearby": "AirPods Pro 2"}, 6.0),
@@ -31,6 +34,10 @@ SHOTS = {
     "worn": ({"phase": "connected", "battery": WORN, "modes": MODES, "mode": "cancel", "routed": True}, 3),
     "worn-new": ({"phase": "connected", "battery": {**WORN, "case": {"level": None, "charging": False, "old": True}},
                   "modes": MODES, "mode": "cancel", "routed": True}, 3),
+    "mic": ({**MIC, "page": "on_mic"}, 3),
+    "mic-test": ({**MIC, "page": "on_mic", "testing": True}, 3),
+    "mic-used": ({**MIC, "battery": LEVELS, "modes": MODES, "mode": "off", "quality": "call",
+                  "mic": {"on": True, "other": "Webcam C930e", "app": "Google Chrome"}}, 3),
     "telephone": ({"phase": "connected", "battery": LEVELS, "modes": MODES, "mode": "off", "routed": True,
                    "quality": "telephone", "blocked": True}, 3),
     "tune-telephone": ({**TUNED, "quality": "telephone", "blocked": True}, 3),
@@ -49,10 +56,16 @@ class Quiet:
         pass
 
 
+def turn_to(panel, extra):
+    panel.tuning, panel.on_mic, panel.testing = extra.get("tuning", False), "page" in extra, extra.get("testing", False)
+    for i in range(41 if panel.testing else 0):  # pretend speech; the real one listens
+        panel.meter.add(1 + abs(math.sin(i * 0.9) * math.sin(i * 0.23)) ** 1.5 * 22000)
+
+
 def shoot(extra, seconds, dark):
     panel = Panel(Quiet())
     panel.theme = Theme(dark)
-    panel.tuning = extra.get("tuning", False)
+    turn_to(panel, extra)
     panel.present({**BASE, **extra})
     panel.show()
     panel.setFocus()
@@ -79,11 +92,11 @@ if __name__ == "__main__":
             picture.save(f"{out}/{name}-{'dark' if dark else 'light'}.png")
             pictures.append(picture)
         w, h = pictures[0].width() // 2, pictures[0].height() // 2
-        sheet = QImage(w * 9, h * 2, QImage.Format.Format_RGB32)
+        sheet = QImage(w * 11, h * 2, QImage.Format.Format_RGB32)
         sheet.fill(QColor("#3c4a68" if dark else "#b9c8e6"))
         p = QPainter(sheet)
         p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
         for i, picture in enumerate(pictures):
-            p.drawPixmap(QRectF(i % 9 * w, i // 9 * h, w, h), QPixmap(picture), QRectF(picture.rect()))
+            p.drawPixmap(QRectF(i % 11 * w, i // 11 * h, w, h), QPixmap(picture), QRectF(picture.rect()))
         p.end()
         sheet.save(f"{out}/sheet-{'dark' if dark else 'light'}.png")

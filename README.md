@@ -11,6 +11,8 @@ picture, and this computer's sound plays through your AirPods.
   they connect, and goes back to where it was when they leave.
 - **Carries on by itself.** Once paired, take them out of the case and they can
   connect without a click.
+- **Microphone too.** Calls use the AirPods while they are connected, and your own
+  microphone again when they leave. Test it with a live meter.
 - **Battery and noise control.** Left, right and case levels, and noise
   cancellation, transparency or adaptive on the models that have them.
 - **Tells you why it crackles.** Weak signal, busy computer or wrong sound mode
@@ -93,9 +95,22 @@ some mice, stop working while it is set.
 
 ### Calls sound worse than music
 
-The microphone uses Bluetooth's telephone mode, which lowers sound
-quality while it is on. Air Pod Control chooses the good-quality mode when it
-connects and leaves your microphone as it was.
+Bluetooth cannot carry full-quality music and a microphone at the same time.
+While a program listens, both go through a narrower voice channel; when it stops,
+music quality comes back by itself. The window names the program that is
+listening. To keep music at full quality throughout, click the microphone at the
+top of the window and choose another one.
+
+On PipeWire with WirePlumber 0.5 or later (Debian 13, Ubuntu 26.04, Fedora) this
+switching is automatic, and the AirPods become your microphone when they connect.
+On older systems and PulseAudio, choose **AirPods** on that page when you want
+them, and the voice channel stays on until you choose the other one.
+
+### Nobody can hear me
+
+Click the microphone at the top of the window, then **Test it**, and speak. If
+the bars turn green the microphone works, and the program you are using is
+listening to a different one: choose the default microphone in its settings.
 
 ### Something else
 

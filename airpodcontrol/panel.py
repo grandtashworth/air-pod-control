@@ -1,14 +1,17 @@
 """The window that opens from the notification area."""
 
+import array
 import ctypes
 import ctypes.util
 import math
+import re
 
-from PyQt6.QtCore import QEasingCurve, QElapsedTimer, QPoint, QPointF, QPropertyAnimation, QRectF, QSettings, Qt, QTimer, pyqtSignal
+from PyQt6.QtCore import QEasingCurve, QElapsedTimer, QPoint, QPointF, QProcess, QPropertyAnimation, QRectF, QSettings, Qt, QTimer, pyqtSignal
 from PyQt6.QtGui import QBrush, QColor, QFont, QGuiApplication, QImage, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap
 from PyQt6.QtWidgets import QAbstractButton, QHBoxLayout, QLabel, QSizePolicy, QVBoxLayout, QWidget
 
 from . import models
+from .audio import OUR_TEST
 from .art import AMBER, BLUE, GREEN, Scene, rgba, smooth
 
 WIDTH, HEIGHT, RADIUS, MARGIN = 348, 500, 34, 30
@@ -43,13 +46,18 @@ CODEC_TIPS = {
 }
 
 
+def user_of_mic(state):
+    name = (state.get("mic") or {}).get("app") or "A program"
+    return name if len(name) <= 20 else name[:19] + "…"
+
+
 def verdict(state):
     """What is wrong with the connection, or that nothing is."""
     health = state.get("health")
     if state.get("quality") == "telephone":
         return "The sound is in telephone mode: mono, and any small loss is heard as a crackle."
     if state.get("quality") == "call":
-        return "In a call, so the sound is in telephone mode until it ends."
+        return f"{user_of_mic(state)} is using the microphone, so music is thinner until it stops."
     if not health:
         return "Measuring…"
     if health["signal"] == "weak":
@@ -195,6 +203,72 @@ class Bars(Round):
     def draw(self, p):
         for i, top in enumerate((16.0, 13.0, 9.5)):
             p.drawLine(QPointF(9.5 + i * 4.5, 18.5), QPointF(9.5 + i * 4.5, top))
+
+
+class Capsule(Round):
+    """A microphone."""
+
+    def draw(self, p):
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        p.drawRoundedRect(QRectF(11.7, 7.5, 4.6, 8.2), 2.3, 2.3)
+        p.drawArc(QRectF(9.2, 9.5, 9.6, 8.6), 180 * 16, 180 * 16)
+        p.drawLine(QPointF(14, 18.3), QPointF(14, 20.5))
+
+
+class Meter(QWidget):
+    """How loud the microphone is, as it happens. It listens only while
+    running, and keeps nothing but the last few seconds of loudness."""
+
+    BARS, FLOOR = 41, -66.0
+
+    def __init__(self, panel):
+        super().__init__(panel)
+        self.panel = panel
+        self.setFixedHeight(40)
+        self.setAccessibleName("Microphone level")
+        self.levels = [0.0] * self.BARS
+        self.heard = False
+        self.process = None
+
+    def start(self):
+        self.stop()
+        self.levels, self.heard, self.waiting = [0.0] * self.BARS, False, b""
+        self.process = QProcess(self)
+        self.process.readyReadStandardOutput.connect(self._read)
+        options = [f"--client-name={OUR_TEST}", "--format=s16le", "--rate=16000", "--channels=1", "--latency-msec=30"]
+        self.process.start("parec", options)
+
+    def stop(self):
+        process, self.process = self.process, None
+        if process:
+            process.readyReadStandardOutput.disconnect()
+            process.kill()
+            process.waitForFinished(500)
+
+    def _read(self):
+        self.waiting += bytes(self.process.readAllStandardOutput())
+        size = 1600  # a twentieth of a second
+        while len(self.waiting) >= size:
+            chunk, self.waiting = self.waiting[:size], self.waiting[size:]
+            self.add(max(1, max(map(abs, array.array("h", chunk)))))
+        self.update()
+
+    def add(self, peak):
+        level = max(0.0, min(1.0, 1 - 20 * math.log10(peak / 32768) / self.FLOOR))
+        self.heard = self.heard or level > 0.35
+        self.levels = self.levels[1:] + [level]
+
+    def paintEvent(self, event):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        gap, middle = self.width() / self.BARS, self.height() / 2
+        for i, level in enumerate(self.levels):
+            color = QColor(GREEN) if level > 0.35 else QColor(self.panel.theme.soft)
+            color.setAlphaF((0.35 if level <= 0.35 else 1.0) * (0.35 + 0.65 * i / self.BARS))
+            p.setPen(QPen(color, 3.4, cap=Qt.PenCapStyle.RoundCap))
+            half = 0.5 + 17 * level * level
+            x = gap * (i + 0.5)
+            p.drawLine(QPointF(x, middle - half), QPointF(x, middle + half))
 
 
 class Modes(QWidget):
@@ -370,6 +444,9 @@ class Panel(QWidget):
         self.bars = Bars(self, "Connection")
         self.bars.move(self.margin + 16, self.margin + 16)
         self.bars.clicked.connect(lambda: self.tune(not self.tuning))
+        self.capsule = Capsule(self, "Microphone")
+        self.capsule.move(self.margin + 50, self.margin + 16)
+        self.capsule.clicked.connect(lambda: self.microphone(not self.on_mic))
         self.title = self._label(22, QFont.Weight.Bold)
         self.note = self._label(14)
         self.steps = [self._label(14), self._label(14)]
@@ -377,6 +454,9 @@ class Panel(QWidget):
         self.batteries = Batteries(self)
         self.codecs = Modes(self, "Sound mode", CODEC_NAMES, CODEC_TIPS)
         self.codecs.picked.connect(lambda c: self.client.call("SetCodec", c))
+        self.mics = Modes(self, "Microphone", {"airpods": "AirPods", "other": "Other"}, {"airpods": "Your AirPods", "other": "Another microphone"})
+        self.mics.picked.connect(lambda m: self.client.call("SetMicrophone", m == "airpods"))
+        self.meter = Meter(self)
         self.modes = Modes(self, "Noise control", MODE_NAMES, MODE_TIPS)
         self.modes.picked.connect(lambda m: self.client.call("SetNoiseMode", m))
         self.main, self.second, self.link = Button(self), Button(self, "plain"), Button(self, "link")
@@ -396,6 +476,8 @@ class Panel(QWidget):
         words.addWidget(self.batteries)
         words.addWidget(self.modes)
         words.addWidget(self.codecs)
+        words.addWidget(self.meter)
+        words.addWidget(self.mics)
         words.addStretch(1)
         row = QHBoxLayout()
         row.setSpacing(10)
@@ -486,7 +568,7 @@ class Panel(QWidget):
                 main = ("Play sound here", lambda: call("SetRouting", True))
             link = ("Disconnect", lambda: call("Disconnect"))
             if state["routed"] and state.get("quality") == "call":
-                note = "In a call. Music quality returns afterwards."
+                note = f"{user_of_mic(state)} is using the microphone."
             elif state["routed"] and state.get("quality") == "telephone":
                 note = "Playing, but only in telephone quality."
                 if state.get("blocked"):
@@ -502,6 +584,26 @@ class Panel(QWidget):
             second = ("Reconnect", lambda: call("Reconnect"))
             main = ("Get full quality", lambda: self._explain(True)) if state.get("blocked") else None
             link = ("Done", lambda: self.tune(False))
+
+        mic = state.get("mic")
+        self.on_mic = self.on_mic and phase == "connected" and not error and bool(mic)
+        self.capsule.setVisible(phase == "connected" and not error and bool(mic))
+        if self.on_mic:
+            title = "Microphone"
+            other = re.sub(r" (Analog|Digital) (Stereo|Mono).*", "", mic["other"] or "None")
+            self.mics.names["other"] = other if len(other) <= 18 else other[:17] + "…"
+            self.mics.tips["other"] = other
+            main = None
+            if self.testing:
+                note = "I can hear you." if self.meter.heard else "Say something…"
+                second = ("Stop", lambda: self._test(False))
+            else:
+                note = "Calls and recordings use your AirPods." if mic["on"] else "Calls and recordings use another microphone."
+                hint = "Music stays in full quality until something listens." if mic["on"] else ""
+                second = ("Test it", lambda: self._test(True))
+            link = ("Done", lambda: self.microphone(False))
+        elif self.testing:
+            self._stop_test()
 
         self.explaining = self.explaining and phase == "connected" and bool(state.get("blocked"))
         if self.explaining:
@@ -525,10 +627,13 @@ class Panel(QWidget):
         for label, text in zip(self.steps, steps or ["", ""]):
             self._say(label, text)
         self._say(self.hint, hint)
-        live = phase == "connected" and not error and not self.tuning
+        live = phase == "connected" and not error and not self.tuning and not self.on_mic
         choices = state.get("codecs", []) if self.tuning and not error else []
         self.codecs.setVisible(len(choices) > 1)
         self.codecs.show_modes(choices, state.get("codec"))
+        self.meter.setVisible(self.on_mic and self.testing)
+        self.mics.setVisible(self.on_mic)
+        self.mics.show_modes(["airpods", "other"] if self.on_mic else [], "airpods" if mic and mic["on"] else "other")
         self.batteries.setVisible(bool(live and state["battery"]))
         self.batteries.show_levels(state["battery"] if live else {})
         self.modes.setVisible(bool(live and state["modes"]))
@@ -544,11 +649,28 @@ class Panel(QWidget):
             self.scene.jump()
         self.update()
 
-    explaining = tuning = False
+    explaining = tuning = on_mic = testing = False
+
+    def microphone(self, on):
+        """Turn to the microphone page, or back."""
+        self.on_mic, self.tuning = on, False
+        self.present(self.state)
+
+    def _test(self, on):
+        self.testing = on
+        if on:
+            self.meter.start()
+        else:
+            self._stop_test()
+        self.present(self.state)
+
+    def _stop_test(self):
+        self.testing = False
+        self.meter.stop()
 
     def tune(self, on):
         """Turn to the connection page, or back."""
-        self.tuning = on
+        self.tuning, self.on_mic = on, False
         self.since_measured = 0.0
         if on:
             self.client.call("Measure")
@@ -641,6 +763,9 @@ class Panel(QWidget):
         self.scene.step(dt)
         self.modes.glide(dt)
         self.codecs.glide(dt)
+        self.mics.glide(dt)
+        if self.testing and self.meter.heard and self.note.text() != "I can hear you.":
+            self.present(self.state)
         self.batteries.glide(dt)
         if self.tuning:
             self.since_measured += dt
@@ -683,7 +808,8 @@ class Panel(QWidget):
     def dismiss(self):
         if self.isVisible():
             self.away.stop()
-            self.tuning = False
+            self.tuning = self.on_mic = False
+            self._stop_test()
             self._run(0.0, self.pos())
             if self.state.get("scanning"):
                 self.client.call("Scan", False)

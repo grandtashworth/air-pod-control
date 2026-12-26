@@ -13,6 +13,8 @@ from pathlib import Path
 from gi.repository import Gio, GLib
 
 log = logging.getLogger(__name__)
+OUR_TEST = "air-pod-control-test"  # the microphone test names itself this
+_MIC = ("bluez_input", "bluez_source")
 
 
 def _pactl(*args):
@@ -47,7 +49,7 @@ class Router:
         self._events = None
         self._pending = 0
         state = os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state"
-        self._file = Path(state) / "air-pod-control" / "previous-output"
+        self._folder = Path(state) / "air-pod-control"
 
     def sink(self, address):
         names = [s["name"] for s in _list("sinks")]
@@ -140,18 +142,79 @@ class Router:
     def _default(self):
         return _pactl("get-default-sink").strip()
 
-    def _remember(self, name):
+    def _remember(self, name, what="previous-output"):
         try:
-            self._file.parent.mkdir(parents=True, exist_ok=True)
-            self._file.write_text(name)
+            self._folder.mkdir(parents=True, exist_ok=True)
+            (self._folder / what).write_text(name)
         except OSError as e:
-            log.warning("cannot save the previous output: %s", e)
+            log.warning("cannot save the %s: %s", what, e)
 
-    def _recall(self):
+    def _recall(self, what="previous-output"):
         try:
-            return self._file.read_text().strip()
+            return (self._folder / what).read_text().strip()
         except OSError:
             return None
+
+    # -- the microphone
+    #
+    # Bluetooth cannot carry music and a microphone at once. WirePlumber 0.5 shows
+    # a stand-in for the microphone during music, and changes mode when a program
+    # opens it. Making that the default input is all that is needed. Elsewhere the
+    # card has to be put in telephone mode for as long as the microphone is wanted.
+
+    def mic(self, address):
+        names = [s["name"] for s in _list("sources")]
+        return next((n for n in names if _belongs(n, address, _MIC)), None)
+
+    def mic_is_on(self, address):
+        return _belongs(self._default_mic(), address, _MIC)
+
+    def mic_on(self, address):
+        """Make it the default input. False if there is none to use yet."""
+        target, before = self.mic(address), self._default_mic()
+        if target and before != target:
+            if not before.startswith("bluez_"):
+                self._remember(before, "previous-input")
+            _pactl("set-default-source", target)
+            log.info("input: %s -> %s", before, target)
+        return bool(target)
+
+    def mic_off(self):
+        other = self.other_mic()
+        if other:
+            _pactl("set-default-source", other["name"])
+            log.info("input: back to %s", other["name"])
+
+    def other_mic(self):
+        """The input to go back to."""
+        real = [s for s in _list("sources") if not s["name"].startswith("bluez_") and not s["name"].endswith(".monitor")]
+        before = self._recall("previous-input")
+        return next((s for s in real if s["name"] == before), real[0] if real else None)
+
+    def open_telephone(self, address):
+        for card in _list("cards"):
+            if _belongs(card["name"], address, ("bluez_card",)):
+                found = {n: p.get("priority", 0) for n, p in card["profiles"].items() if n.startswith(("headset", "handsfree"))}
+                if found:
+                    _pactl("set-card-profile", card["name"], max(found, key=found.get))
+
+    def listener(self, address):
+        """The name of a program using the microphone now, or None."""
+        ours = {s["index"] for s in _list("sources") if _belongs(s["name"], address, _MIC)}
+        for stream in _list("source-outputs"):
+            name = stream.get("properties", {}).get("application.name")
+            if stream.get("source") in ours and name and name != OUR_TEST and not stream.get("corked"):
+                return name
+        return None
+
+    def wants_mic(self):
+        return self._recall("microphone") != "off"
+
+    def set_wants_mic(self, on):
+        self._remember("on" if on else "off", "microphone")
+
+    def _default_mic(self):
+        return _pactl("get-default-source").strip()
 
     # -- noticing when someone picks another output
 
@@ -179,7 +242,7 @@ class Router:
                 self._events = None
                 GLib.timeout_add_seconds(2, self._rewatch)
                 return
-            if any(w in text for w in ("on server", "on sink #", "on card")) and not self._pending:
+            if any(w in text for w in ("on server", "on sink #", "on card", "on source")) and not self._pending:
                 self._pending = GLib.timeout_add(250, self._notify)
             self._read(process, stream)
 

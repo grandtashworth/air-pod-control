@@ -9,6 +9,7 @@ ADAPTER, DEVICE = "org.bluez.Adapter1", "org.bluez.Device1"
 HCI, PODS, STRANGER = "/org/bluez/hci0", "/org/bluez/hci0/dev_AA", "/org/bluez/hci0/dev_BB"
 ADDRESS = "AA:BB:CC:DD:EE:FF"
 SINK = "bluez_output.AA_BB_CC_DD_EE_FF.1"
+MIC = "bluez_input.AA:BB:CC:DD:EE:FF"
 
 XML = """<node>
 <interface name="org.freedesktop.DBus.ObjectManager">
@@ -46,7 +47,7 @@ class FakeBluez:
         self.gives_sound = True
         self.agent = None
         self.agent_said = {}
-        self.module = None
+        self.modules = []
         self.objects = {HCI: {ADAPTER: {"Powered": False, "Address": "00:11:22:33:44:55"}}}
         for interface in Gio.DBusNodeInfo.new_for_xml(XML).interfaces:
             for path in {
@@ -79,15 +80,16 @@ class FakeBluez:
         self.bus.emit_signal(None, path, "org.freedesktop.DBus.Properties", "PropertiesChanged", args)
 
     def arrive(self):
-        if self.gives_sound and not self.module:
-            load = ["pactl", "load-module", "module-null-sink", f"sink_name={SINK}"]
-            self.module = subprocess.check_output(load, text=True).strip()
+        if self.gives_sound and not self.modules:
+            for extra in ([f"sink_name={SINK}"], [f"sink_name={MIC}", "media.class=Audio/Source/Virtual"]):
+                load = ["pactl", "load-module", "module-null-sink", *extra]
+                self.modules.append(subprocess.check_output(load, text=True).strip())
         self.change(PODS, Connected=True)
 
     def leave(self):
-        if self.module:  # the output goes a moment before the connection does
-            subprocess.check_call(["pactl", "unload-module", self.module])
-            self.module = None
+        for module in self.modules:  # these go a moment before the connection does
+            subprocess.check_call(["pactl", "unload-module", module])
+        self.modules = []
         GLib.timeout_add(600, lambda: self.change(PODS, Connected=False))
 
     def ask_agent(self, device, then):

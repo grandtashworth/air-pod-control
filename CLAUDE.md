@@ -21,5 +21,9 @@ test and release it.
 - After changing the artwork run `packaging/icon.py` and `tests/demo.py`.
 - `health.py` reads signal strength and late sound. It cannot see packets lost in the
   air, so never write that nothing is being lost.
+- Classic Bluetooth carries music or a microphone, not both. WirePlumber 0.5 changes
+  mode when a program opens `bluez_input.*`; making that the default input is enough.
+  Outputs and inputs vanish for a moment during the change: that is not a disconnect.
+- The microphone test measures loudness and never stores or sends sound. Keep it so.
 - Install tests must run as an ordinary user. 0.1.0 shipped a folder only root
   could read and tests run as root passed. dpkg keeps a folder's old mode on upgrade.
