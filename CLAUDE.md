@@ -34,5 +34,8 @@ test and release it.
   connected: it adds milliseconds that a MIDI keyboard would show. Keep it so. The
   identity key is private: never put it in the state, a log or `--status`.
 - Signal strength cannot tell whose AirPods those are; worn ones came in at -79 dBm.
+- PipeWire started before login (lingering) is refused real-time priority for good.
+  `priority.py` asks rtkit again at each connection. The AirPods' own sound runs in
+  WirePlumber's `data-loop`, not PipeWire's.
 - Install tests must run as an ordinary user. 0.1.0 shipped a folder only root
   could read and tests run as root passed. dpkg keeps a folder's old mode on upgrade.

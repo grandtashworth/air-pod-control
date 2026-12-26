@@ -87,6 +87,14 @@ If the page says something else is to blame:
 | This computer is too busy | Close something heavy |
 | All good, but it still breaks up | **Reconnect**, then **Steady** |
 
+### It stutters when the computer is busy
+
+Sound should go ahead of other programs. If your sound system starts before you log
+in, Linux refuses it that priority and it never asks again. Air Pod Control asks
+again each time your AirPods connect. To check, run
+`ps -eLo cls,rtprio,comm | grep data-loop`: `RR` or `FF` is right, `TS` is not. If it
+stays `TS`, make sure the `rtkit` package is installed.
+
 ### The case shows no battery level
 
 The case can only report through an AirPod that is inside it. Put one in with

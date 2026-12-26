@@ -17,6 +17,7 @@ from airpodcontrol.audio import Router
 from airpodcontrol.battery import Watcher
 from airpodcontrol.link import Link
 from airpodcontrol.nearby import CaseWatch, Keys, aes, made_with, undisturbed
+from airpodcontrol.priority import waiting
 
 
 class Protocol(unittest.TestCase):
@@ -220,6 +221,24 @@ class TheCase(unittest.TestCase):
             self.assertIsNone(Keys(folder).get(self.OURS))
             (folder / "keys.json").write_text("[1")
             self.assertIsNone(Keys(folder).get(self.OURS))
+
+
+class Priority(unittest.TestCase):
+    def test_finds_only_sound_threads_without_it(self):
+        with tempfile.TemporaryDirectory() as root:
+            for process, program, threads in (
+                (10, "wireplumber", {10: "wireplumber", 11: "data-loop.0", 12: "gmain"}),
+                (20, "pipewire", {20: "pipewire", 21: "data-loop.0"}),
+                (30, "game", {31: "data-loop.0"}),
+            ):
+                for thread, name in threads.items():
+                    task = Path(root, str(process), "task", str(thread))
+                    task.mkdir(parents=True)
+                    (task / "comm").write_text(name + "\n")
+                Path(root, str(process), "comm").write_text(program + "\n")
+            # 21 has it already, with the "not for children" flag set.
+            policy = {11: os.SCHED_OTHER, 21: os.SCHED_RR | 0x40000000}
+            self.assertEqual(waiting(Path(root), policy.__getitem__), [(10, 11)])
 
 
 class CallingBack(unittest.TestCase):

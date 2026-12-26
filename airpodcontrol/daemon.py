@@ -18,6 +18,7 @@ from .bluez import ADAPTER, DEVICE, Bluez, error_name
 from .link import Link
 from .nearby import CaseWatch, Keys, undisturbed
 from .players import Pauser
+from .priority import raise_sound
 
 log = logging.getLogger(__name__)
 
@@ -439,6 +440,7 @@ class Daemon:
     def _settle(self):
         self.last = self.target or self.connected
         self.calls = []
+        raise_sound(self.bluez.bus)
         GLib.timeout_add_seconds(JUDGE_SECONDS, self._judge, self.last)
         self.step = self.target = None
         self.changed()
