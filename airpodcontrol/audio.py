@@ -207,11 +207,12 @@ class Router:
                 return name
         return None
 
-    def wants_mic(self):
-        return self._recall("microphone") != "off"
+    def wants(self, what):
+        """A choice kept between sessions: "microphone" or "pausing"."""
+        return self._recall(what) != "off"
 
-    def set_wants_mic(self, on):
-        self._remember("on" if on else "off", "microphone")
+    def set_wants(self, what, on):
+        self._remember("on" if on else "off", what)
 
     def _default_mic(self):
         return _pactl("get-default-source").strip()

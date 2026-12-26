@@ -42,6 +42,9 @@ class Tray:
         self.link_item = menu.addAction("Connect", self.toggle)
         self.tune_item = menu.addAction("Connection", self.tune)
         self.mic_item = menu.addAction("Microphone", self.microphone)
+        self.pause_item = menu.addAction("Pause when I take one out")
+        self.pause_item.setCheckable(True)
+        self.pause_item.triggered.connect(lambda on: self.client.call("SetPausing", on))
         self.new_item = menu.addAction("Set up other AirPods", self.set_up)
         menu.addSeparator()
         # Not quit(): that asks open windows first, and the panel only hides.
@@ -128,6 +131,7 @@ class Tray:
         self.icon.setToolTip(self.summary())
         self.link_item.setText("Disconnect" if phase in ("connected", "connecting") else "Connect")
         self.link_item.setEnabled(phase in ("connected", "connecting", "ready"))
+        self.pause_item.setChecked(state.get("pausing", True))
         self.tune_item.setEnabled(live)
         self.mic_item.setEnabled(live and bool(state["mic"]))
         self.new_item.setEnabled(phase in ("ready", "setup", "connected"))

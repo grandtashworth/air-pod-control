@@ -13,6 +13,8 @@ picture, and this computer's sound plays through your AirPods.
   connect without a click.
 - **Microphone too.** Calls use the AirPods while they are connected, and your own
   microphone again when they leave. Test it with a live meter.
+- **Pauses when you take one out**, and carries on when you put it back. The icon
+  shows which one is out. Turn pausing off in the icon's menu if you share them.
 - **Battery and noise control.** Left, right and case levels, and noise
   cancellation, transparency or adaptive on the models that have them.
 - **Warns you in time.** The icon shows a battery at 20%, red at 10%, with one

@@ -16,6 +16,7 @@ from . import BUS_NAME, INTERFACE, OBJECT_PATH, __version__, aap, health, models
 from .audio import Router
 from .bluez import ADAPTER, DEVICE, Bluez, error_name
 from .link import Link
+from .players import Pauser
 
 log = logging.getLogger(__name__)
 
@@ -33,6 +34,7 @@ XML = f"""<node><interface name="{INTERFACE}">
 <method name="SetMicrophone"><arg type="b" name="on" direction="in"/></method>
 <method name="SetCodec"><arg type="s" name="codec" direction="in"/></method>
 <method name="Reconnect"/>
+<method name="SetPausing"><arg type="b" name="on" direction="in"/></method>
 <signal name="StateChanged"><arg type="s"/></signal>
 </interface></node>"""
 
@@ -95,6 +97,8 @@ class Daemon:
         self.said = None
         self.due = 0
         self.router = Router(self._sound_changed)
+        self.pauser = Pauser(session_bus)
+        self.pausing = self.router.wants("pausing")
         info = Gio.DBusNodeInfo.new_for_xml(XML).interfaces[0]
         session_bus.register_object(OBJECT_PATH, info, self._method, None, None)
         session_bus.signal_subscribe(
@@ -163,6 +167,7 @@ class Daemon:
             "codecs": self.codecs if live else [],
             "codec": self.codec if live else None,
             "health": self.health if live else None,
+            "pausing": self.pausing,
             "error": self.error,
         }
 
@@ -333,7 +338,7 @@ class Daemon:
         if not self.mic_tried:
             self.mic_tried = True
             # Only where the mode changes by itself, or music would suffer all day.
-            if self.router.wants_mic() and self.quality != "telephone":
+            if self.router.wants("microphone") and self.quality != "telephone":
                 self.router.mic_on(device["Address"])
         self._look_at_mic(device["Address"])
         if self.quality != "telephone":
@@ -365,7 +370,7 @@ class Daemon:
         if not device:
             return
         address, left = device["Address"], 10
-        self.router.set_wants_mic(on)
+        self.router.set_wants("microphone", on)
         if not on:
             self.router.mic_off()
             if self.quality == "call" and not self.router.listener(address):
@@ -472,6 +477,7 @@ class Daemon:
     def _gone(self):
         path, back = self.connected, self._should_call_back()
         self.connected = self.quality = None
+        self.pauser.forget()
         self.blocked = False
         self.battery, self.mode = {}, None
         self.codecs, self.codec, self.health, self.late_before = [], None, None, None
@@ -507,6 +513,8 @@ class Daemon:
                 for part in ("left", "right", "case")
             }
         elif kind == "places":
+            if self.pausing and self.routed:
+                self.pauser.moved(self.places, value)
             self.places = value
         else:
             self.mode = value
@@ -614,6 +622,12 @@ class Daemon:
 
         GLib.timeout_add(500, follow)
 
+    def set_pausing(self, on):
+        self.pausing = on
+        self.router.set_wants("pausing", on)
+        self.pauser.forget()
+        self.changed()
+
     def reconnect(self):
         path = self.connected
         if not path:
@@ -674,6 +688,7 @@ class Daemon:
                 "SetMicrophone": self.set_microphone,
                 "SetCodec": self.set_codec,
                 "Reconnect": self.reconnect,
+                "SetPausing": self.set_pausing,
             }[method](*args)
 
 
