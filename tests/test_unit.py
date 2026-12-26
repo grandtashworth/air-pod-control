@@ -12,6 +12,7 @@ from gi.repository import GLib
 
 from airpodcontrol import aap, health, models
 from airpodcontrol.audio import Router
+from airpodcontrol.battery import Watcher
 from airpodcontrol.link import Link
 
 
@@ -92,6 +93,32 @@ class Batteries(unittest.TestCase):
         self.assertTrue(d.battery["right"]["old"])
         d._message("battery", {"left": pod, "right": pod})  # both in the ears again
         self.assertEqual(d.battery["case"], {"level": 64, "charging": False, "old": True})
+
+
+class LowBattery(unittest.TestCase):
+    def test_says_each_step_once(self):
+        watcher = Watcher()
+
+        def look(left, right=80, charging=False, case=None):
+            part = lambda n: {"level": n, "charging": charging, "old": False}  # noqa: E731
+            return watcher.look({"left": part(left), "right": part(right), "case": {"level": case, "charging": False, "old": True}})
+
+        self.assertEqual(look(21), (None, None))
+        self.assertEqual(look(20), ("low", "Left AirPod is at 20%"))
+        self.assertEqual(look(19), ("low", None))
+        self.assertEqual(look(21), (None, None))
+        self.assertEqual(look(20), ("low", None))  # hovering is not news
+        self.assertEqual(look(10), ("critical", "Left AirPod is at 10%"))
+        self.assertEqual(look(9), ("critical", None))
+        self.assertEqual(look(9, charging=True), (None, None))
+        self.assertEqual(look(18, 18), ("low", "Both AirPods are at 18%"))
+        self.assertEqual(look(9, 8), ("critical", "AirPods are at 8% and 9%"))
+        self.assertEqual(look(80, case=5), (None, None))  # an old reading
+
+    def test_the_case_and_other_makes(self):
+        self.assertEqual(Watcher().look({"case": {"level": 7, "charging": False, "old": False}})[1], "The case is at 7%")
+        self.assertEqual(Watcher().look({"both": {"level": 20, "charging": False}})[1], "AirPods are at 20%")
+        self.assertEqual(Watcher().look({}), (None, None))
 
 
 class CallingBack(unittest.TestCase):

@@ -25,6 +25,7 @@ from PyQt6.QtWidgets import QGraphicsBlurEffect, QGraphicsPixmapItem, QGraphicsS
 BLUE = QColor("#0a84ff")
 GREEN = QColor("#30d158")
 AMBER = QColor("#ff9f0a")
+RED = QColor("#ff3b30")
 
 W, LID, BODY = 164.0, 44.0, 84.0  # the closed case; y = 0 is the seam
 DIP = 6.0  # how far the front edge curves down
@@ -482,8 +483,9 @@ class Scene:
                 p.drawLine(QPointF(x, 6 - h / 2), QPointF(x, 6 + h / 2))
 
 
-def tray_icon(connected, size=64):
-    """A pair of buds that reads on a light panel and on a dark one."""
+def tray_icon(connected, size=64, badge=None):
+    """A pair of buds that reads on a light panel and on a dark one, with a dot
+    when connected or a battery when one is "low" or "critical"."""
     image = QImage(size, size, QImage.Format.Format_ARGB32_Premultiplied)
     image.fill(0)
     p = QPainter(image)
@@ -498,8 +500,20 @@ def tray_icon(connected, size=64):
         p.fillPath(shape, _linear(2, 62, (0, "#ffffff"), (1, "#dfe3ea")))
         vent = QTransform().translate(32 + side * 9.5, 26.5).scale(side * 0.6, 0.6).map(_oval(-1, -17, 4, 9, 9))
         p.fillPath(vent, rgba(40, 46, 58, 0.8))
-    if connected:
-        p.setOpacity(1)
+    p.setOpacity(1)
+    if connected and badge:
+        # A shape as well as a colour, for those who cannot tell the colours apart.
+        color = RED if badge == "critical" else AMBER
+        shell = QPainterPath()
+        shell.addRoundedRect(QRectF(27, 40, 31, 21), 6, 6)
+        shell.addRoundedRect(QRectF(57, 46, 6, 9), 2, 2)
+        p.setPen(QPen(rgba(20, 24, 34, 0.85), 3))
+        p.setBrush(QColor("white"))
+        p.drawPath(shell.simplified())
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(color)
+        p.drawRoundedRect(QRectF(31, 44, 8 if badge == "critical" else 13, 13), 2.5, 2.5)
+    elif connected:
         p.setPen(QPen(rgba(20, 24, 34, 0.5), 2))
         p.setBrush(GREEN)
         p.drawEllipse(QPointF(53, 53), 8, 8)

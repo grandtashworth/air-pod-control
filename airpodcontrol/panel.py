@@ -12,7 +12,8 @@ from PyQt6.QtWidgets import QAbstractButton, QHBoxLayout, QLabel, QSizePolicy, Q
 
 from . import models
 from .audio import OUR_TEST
-from .art import AMBER, BLUE, GREEN, Scene, rgba, smooth
+from .battery import CRITICAL, LOW
+from .art import AMBER, BLUE, GREEN, RED, Scene, rgba, smooth
 
 WIDTH, HEIGHT, RADIUS, MARGIN = 348, 500, 34, 30
 ART = QPointF(WIDTH / 2, 148)
@@ -401,7 +402,7 @@ class Batteries(QWidget):
                 continue
             p.setOpacity(0.4 if old else 1.0)
             full = max(7.0, cell * self.shown.get(key, 0.0) / 100)
-            p.setBrush(AMBER if level <= 20 and not charging else GREEN)
+            p.setBrush(GREEN if charging or level > LOW else RED if level <= CRITICAL else AMBER)
             p.drawRoundedRect(QRectF(x, 28, full, 7), 3.5, 3.5)
             p.setOpacity(1.0)
 

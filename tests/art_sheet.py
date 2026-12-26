@@ -31,8 +31,9 @@ for i, pose in enumerate(poses):
     s.time = 0.8
     s.paint(p, QPointF(x + w / 2, y + 130), 2.0)
 p.setClipping(False)
-for i, on in enumerate((False, True)):
-    p.drawPixmap(8 + i * 40, 8, 32, 32, tray_icon(on))
-    p.drawPixmap(w + 8 + i * 40, 8, 32, 32, tray_icon(on))
+for i, look in enumerate(((False, None), (True, None), (True, "low"), (True, "critical"))):
+    for x in (8, w + 8):
+        p.drawPixmap(x + i * 40, 8, 32, 32, tray_icon(look[0], 64, look[1]))
+        p.drawPixmap(x + i * 40, 46, 11, 11, tray_icon(look[0], 22, look[1]))  # life size
 p.end()
 sheet.save(sys.argv[1])

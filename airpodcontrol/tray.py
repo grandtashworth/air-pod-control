@@ -11,6 +11,7 @@ from PyQt6.QtWidgets import QApplication, QMenu, QMessageBox, QSystemTrayIcon
 
 from . import INTERFACE, OBJECT_PATH, TRAY_NAME
 from .art import tray_icon
+from .battery import Watcher
 from .client import STARTING, Client
 from .panel import Panel, percent
 
@@ -31,11 +32,13 @@ class Tray:
         self.state = dict(STARTING)
         self.spot = None  # where the icon was last clicked
         self.icons = {}
-        for on in (False, True):
-            self.icons[on] = QIcon()
+        for look in ((False, None), (True, None), (True, "low"), (True, "critical")):
+            self.icons[look] = QIcon()
             for size in (22, 24, 32, 48, 64):
-                self.icons[on].addPixmap(tray_icon(on, size))
-        self.icon = QSystemTrayIcon(self.icons[False])
+                self.icons[look].addPixmap(tray_icon(look[0], size, look[1]))
+        self.watcher = Watcher()
+        self.icon = QSystemTrayIcon(self.icons[False, None])
+        self.icon.messageClicked.connect(self.show)
         self.client = Client(self.changed)
         self.panel = Panel(self.client, wants_stillness())
         menu = QMenu()
@@ -111,7 +114,10 @@ class Tray:
         self.panel.present(state)
         phase = state["phase"]
         live = phase == "connected"
-        self.icon.setIcon(self.icons[live])
+        badge, message = self.watcher.look(state["battery"]) if live else (None, None)
+        self.icon.setIcon(self.icons[live, badge])
+        if message:
+            self.icon.showMessage(message, "Time for a charge.", self.icons[live, badge], 8000)
         self.icon.setToolTip(self.summary())
         self.link_item.setText("Disconnect" if phase in ("connected", "connecting") else "Connect")
         self.link_item.setEnabled(phase in ("connected", "connecting", "ready"))

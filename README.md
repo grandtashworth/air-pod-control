@@ -15,6 +15,8 @@ picture, and this computer's sound plays through your AirPods.
   microphone again when they leave. Test it with a live meter.
 - **Battery and noise control.** Left, right and case levels, and noise
   cancellation, transparency or adaptive on the models that have them.
+- **Warns you in time.** The icon shows a battery at 20%, red at 10%, with one
+  notification for each.
 - **Tells you why it crackles.** Weak signal, busy computer or wrong sound mode
   all sound alike. It knows which, and offers the fix.
 
