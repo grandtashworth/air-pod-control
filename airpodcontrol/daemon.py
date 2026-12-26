@@ -15,6 +15,7 @@ from gi.repository import Gio, GLib
 from . import BUS_NAME, INTERFACE, OBJECT_PATH, __version__, aap, health, models
 from .audio import Router
 from .bluez import ADAPTER, DEVICE, Bluez, error_name
+from .buffer import give_room
 from .link import Link
 from .nearby import CaseWatch, Keys, undisturbed
 from .players import Pauser
@@ -112,6 +113,7 @@ class Daemon:
         self.keys = Keys(self.router.folder)
         self.case = CaseWatch(self.bluez, self.changed)
         self.bluez.on_advert = self.case.heard
+        self.bluez.on_stream = self._streaming
 
     # -- what to show
 
@@ -441,9 +443,19 @@ class Daemon:
         self.last = self.target or self.connected
         self.calls = []
         raise_sound(self.bluez.bus)
+        self._streaming(self.last)
         GLib.timeout_add_seconds(JUDGE_SECONDS, self._judge, self.last)
         self.step = self.target = None
         self.changed()
+
+    def _streaming(self, path):
+        """The sound server opens a new channel each time sound starts, and sets
+        its size a moment after that."""
+        device = self.bluez.devices().get(path)
+        if not device or path not in (self.connected, self.target, self.last):
+            return
+        for wait in (150, 1000):
+            GLib.timeout_add(wait, lambda: give_room(device["Address"]) and False)
 
     def _fail(self, code):
         if self.calls:

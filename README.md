@@ -87,6 +87,14 @@ If the page says something else is to blame:
 | This computer is too busy | Close something heavy |
 | All good, but it still breaks up | **Reconnect**, then **Steady** |
 
+### Short gaps, every few seconds
+
+Where there is a lot of Wi-Fi, sound has to wait for its turn on the air. PipeWire
+lets very little of it wait and throws the rest away, which you hear as gaps. Air Pod
+Control gives it more room each time sound starts. Ubuntu does not let one program
+help another in this way (`kernel.yama.ptrace_scope` is 1), so there it cannot. On
+every system it helps to be nearer the computer and to have its aerials attached.
+
 ### It stutters when the computer is busy
 
 Sound should go ahead of other programs. If your sound system starts before you log

@@ -15,6 +15,8 @@ from gi.repository import GLib
 from airpodcontrol import aap, health, models
 from airpodcontrol.audio import Router
 from airpodcontrol.battery import Watcher
+from airpodcontrol.buffer import _borrow as borrow
+from airpodcontrol.buffer import give_room
 from airpodcontrol.link import Link
 from airpodcontrol.nearby import CaseWatch, Keys, aes, made_with, undisturbed
 from airpodcontrol.priority import waiting
@@ -221,6 +223,47 @@ class TheCase(unittest.TestCase):
             self.assertIsNone(Keys(folder).get(self.OURS))
             (folder / "keys.json").write_text("[1")
             self.assertIsNone(Keys(folder).get(self.OURS))
+
+
+class Room(unittest.TestCase):
+    @staticmethod
+    def music(size, address="AA:BB:CC:DD:EE:FF", channel=25, family=socket.AF_BLUETOOTH):
+        s = mock.MagicMock(family=family, type=socket.SOCK_SEQPACKET)
+        s.__enter__.return_value = s
+        s.getpeername.return_value = (address, channel)
+        s.getsockopt.return_value = size
+        return s
+
+    def give(self, *found):
+        return give_room("aa:bb:cc:dd:ee:ff", lambda: [(1, i) for i in range(len(found))], lambda _, i: found[i])
+
+    def test_only_the_music_of_these_airpods(self):
+        other = self.music(8184, "11:22:33:44:55:66")
+        control, plain, ours = self.music(8184, channel=23), self.music(8184, family=socket.AF_UNIX), self.music(8184)
+        self.assertTrue(self.give(other, control, plain, ours))
+        ours.setsockopt.assert_called_once_with(socket.SOL_SOCKET, socket.SO_SNDBUF, 16368)
+        for s in (other, control, plain):
+            s.setsockopt.assert_not_called()
+        self.assertFalse(self.give(other))
+
+    def test_never_makes_it_smaller(self):
+        ours = self.music(60000)
+        self.assertTrue(self.give(ours))
+        ours.setsockopt.assert_not_called()
+
+    def test_where_it_is_not_allowed(self):
+        self.assertFalse(give_room("AA", lambda: [(1, 2)], mock.Mock(side_effect=PermissionError)))
+
+    def test_borrows_a_real_socket(self):
+        ours, theirs = socket.socketpair(socket.AF_UNIX, socket.SOCK_SEQPACKET)
+        with ours, theirs:
+            try:
+                copy = borrow(os.getpid(), ours.fileno())
+            except PermissionError:
+                self.skipTest("containers do not allow this")
+            with copy:
+                ours.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, 5000)
+                self.assertEqual(copy.getsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF), 10000)
 
 
 class Priority(unittest.TestCase):

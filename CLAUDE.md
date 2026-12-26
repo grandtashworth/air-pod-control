@@ -34,6 +34,12 @@ test and release it.
   connected: it adds milliseconds that a MIDI keyboard would show. Keep it so. The
   identity key is private: never put it in the state, a log or `--status`.
 - Signal strength cannot tell whose AirPods those are; worn ones came in at -79 dBm.
+- `buffer.py` enlarges the send buffer of PipeWire's A2DP socket, which discards sound
+  when full. The socket is new each time sound starts, so it follows BlueZ's
+  `MediaTransport1.State`. Measured by RTP sequence numbers in a `btmon` capture:
+  3, 5 and 9 gaps in 14 s before, none after; one stall longer than the buffer in the
+  next minute. Containers forbid `pidfd_getfd`, so that unit test skips there. On Bluetooth sockets `TIOCOUTQ` is the
+  room left, not the bytes waiting.
 - PipeWire started before login (lingering) is refused real-time priority for good.
   `priority.py` asks rtkit again at each connection. The AirPods' own sound runs in
   WirePlumber's `data-loop`, not PipeWire's.
