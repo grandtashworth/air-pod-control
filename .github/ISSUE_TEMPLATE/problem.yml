@@ -1,0 +1,29 @@
+name: Something isn't working
+description: Connecting, sound, battery, noise control or the window
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what does the window say?
+    validations:
+      required: true
+  - type: input
+    id: model
+    attributes:
+      label: Which AirPods?
+      placeholder: AirPods Pro 3
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: Which Linux and desktop?
+      placeholder: Fedora 44, GNOME
+    validations:
+      required: true
+  - type: textarea
+    id: status
+    attributes:
+      label: Output of air-pod-control --status
+      description: It leaves out your AirPods' name and address.
+      render: json

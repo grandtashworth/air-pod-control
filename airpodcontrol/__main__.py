@@ -42,7 +42,10 @@ def status():
     except GLib.Error as e:
         print("The background service is not answering:", e.message, file=sys.stderr)
         return 1
-    print(json.dumps(json.loads(reply.unpack()[0]), indent=2))
+    state = json.loads(reply.unpack()[0])
+    if state["device"]:  # people paste this into bug reports
+        state["device"] = {"model": state["device"]["model"]}
+    print(json.dumps(state, indent=2))
     return 0
 
 
