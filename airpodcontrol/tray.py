@@ -12,7 +12,7 @@ from PyQt6.QtWidgets import QApplication, QMenu, QMessageBox, QSystemTrayIcon
 from . import INTERFACE, OBJECT_PATH, TRAY_NAME
 from .art import tray_icon
 from .client import STARTING, Client
-from .panel import Panel
+from .panel import Panel, percent
 
 XML = f'<node><interface name="{INTERFACE}.Tray"><method name="Show"/></interface></node>'
 
@@ -124,7 +124,7 @@ class Tray:
         if self.state["phase"] != "connected":
             return "Air Pod Control"
         names = {"left": "L", "right": "R", "case": "Case", "both": "Battery"}
-        levels = [f"{names[k]} {v['level']}%" for k, v in self.state["battery"].items()]
+        levels = [f"{names[k]} {percent(v)}" for k, v in self.state["battery"].items() if v["level"] is not None]
         return "\n".join(filter(None, [self.state["device"]["name"], "  ".join(levels)]))
 
 

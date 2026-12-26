@@ -73,6 +73,22 @@ class Models(unittest.TestCase):
             self.assertIsNone(models.parse_advert({"ManufacturerData": {0x4C: data}}))
 
 
+class Batteries(unittest.TestCase):
+    def test_the_case_keeps_its_place(self):
+        from airpodcontrol.daemon import Daemon
+
+        d = Daemon.__new__(Daemon)
+        d.connected, d.known, d.changed = "/pods", {}, lambda: None
+        pod = {"level": 95, "charging": False}
+        d._message("battery", {"left": pod, "right": pod})
+        self.assertEqual(d.battery["case"], {"level": None, "charging": False, "old": True})
+        d._message("battery", {"left": pod, "case": {"level": 64, "charging": True}})
+        self.assertEqual(d.battery["case"], {"level": 64, "charging": True, "old": False})
+        self.assertTrue(d.battery["right"]["old"])
+        d._message("battery", {"left": pod, "right": pod})  # both in the ears again
+        self.assertEqual(d.battery["case"], {"level": 64, "charging": False, "old": True})
+
+
 class Quality(unittest.TestCase):
     def judge(self, active, *names):
         card = {"name": "bluez_card.AA_BB", "active_profile": active, "profiles": {n: {"available": True} for n in names}}

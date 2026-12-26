@@ -16,6 +16,8 @@ DEVICE = {"path": "/x", "name": "Sam’s AirPods Pro", "model": "AirPods Pro 2"}
 BASE = {"error": None, "device": DEVICE, "paired": 1, "scanning": False, "nearby": None, "battery": {}, "modes": [],
         "mode": None, "routed": False, "step": None}  # fmt: skip
 LEVELS = {"left": {"level": 86, "charging": False}, "right": {"level": 17, "charging": False}, "case": {"level": 64, "charging": True}}
+WORN = {"left": {"level": 95, "charging": False}, "right": {"level": 95, "charging": False},
+        "case": {"level": 64, "charging": False, "old": True}}  # fmt: skip
 MODES = ["off", "transparency", "adaptive", "cancel"]
 TUNED = {"phase": "connected", "routed": True, "tuning": True, "health": {"signal": "strong", "late": 0}}
 SHOTS = {
@@ -26,6 +28,9 @@ SHOTS = {
     "found": ({"phase": "found", "scanning": True}, 1.5),
     "connecting": ({"phase": "connecting", "step": "sound"}, 1.5),
     "connected": ({"phase": "connected", "battery": LEVELS, "modes": MODES, "mode": "adaptive", "routed": True}, 3),
+    "worn": ({"phase": "connected", "battery": WORN, "modes": MODES, "mode": "cancel", "routed": True}, 3),
+    "worn-new": ({"phase": "connected", "battery": {**WORN, "case": {"level": None, "charging": False, "old": True}},
+                  "modes": MODES, "mode": "cancel", "routed": True}, 3),
     "telephone": ({"phase": "connected", "battery": LEVELS, "modes": MODES, "mode": "off", "routed": True,
                    "quality": "telephone", "blocked": True}, 3),
     "tune-telephone": ({**TUNED, "quality": "telephone", "blocked": True}, 3),
@@ -74,11 +79,11 @@ if __name__ == "__main__":
             picture.save(f"{out}/{name}-{'dark' if dark else 'light'}.png")
             pictures.append(picture)
         w, h = pictures[0].width() // 2, pictures[0].height() // 2
-        sheet = QImage(w * 8, h * 2, QImage.Format.Format_RGB32)
+        sheet = QImage(w * 9, h * 2, QImage.Format.Format_RGB32)
         sheet.fill(QColor("#3c4a68" if dark else "#b9c8e6"))
         p = QPainter(sheet)
         p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
         for i, picture in enumerate(pictures):
-            p.drawPixmap(QRectF(i % 8 * w, i // 8 * h, w, h), QPixmap(picture), QRectF(picture.rect()))
+            p.drawPixmap(QRectF(i % 9 * w, i // 9 * h, w, h), QPixmap(picture), QRectF(picture.rect()))
         p.end()
         sheet.save(f"{out}/sheet-{'dark' if dark else 'light'}.png")

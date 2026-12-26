@@ -268,6 +268,10 @@ class Modes(QWidget):
             p.drawText(QRectF(i * cell, 0, cell, box.height()), Qt.AlignmentFlag.AlignCenter, self.names[mode])
 
 
+def percent(part):
+    return "–" if part["level"] is None else f"{part['level']}%"
+
+
 class Batteries(QWidget):
     NAMES = {"left": "Left", "right": "Right", "case": "Case", "both": "Battery"}
 
@@ -278,14 +282,18 @@ class Batteries(QWidget):
 
     def show_levels(self, levels):
         self.levels = levels
-        self.setAccessibleName(", ".join(f"{self.NAMES[k]} {v['level']}%" for k, v in levels.items()))
+        self.setAccessibleName(", ".join(f"{self.NAMES[k]} {percent(v)}" for k, v in levels.items()))
+        if levels.get("case", {}).get("old"):
+            self.setToolTip("The case reports its level while an AirPod is in it with the lid open.")
+        else:
+            self.setToolTip("")
         self.update()
 
     def glide(self, dt):
         for k, v in self.levels.items():
-            now = self.shown.get(k, 0.0)
-            if abs(v["level"] - now) > 0.05:
-                self.shown[k] = now + (v["level"] - now) * min(1.0, dt * 5)
+            now, level = self.shown.get(k, 0.0), v["level"] or 0
+            if abs(level - now) > 0.05:
+                self.shown[k] = now + (level - now) * min(1.0, dt * 5)
                 self.update()
 
     def paintEvent(self, event):
@@ -299,24 +307,29 @@ class Batteries(QWidget):
         left = (self.width() - cell * len(order) - gap * (len(order) - 1)) / 2
         for i, key in enumerate(order):
             level, charging = self.levels[key]["level"], self.levels[key]["charging"]
+            old, text = self.levels[key].get("old"), percent(self.levels[key])
             x = left + i * (cell + gap)
             p.setFont(font(12, QFont.Weight.Medium))
             p.setPen(theme.soft)
             row = QRectF(x, 4, cell, 18)
             p.drawText(row, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, self.NAMES[key])
             p.setFont(font(13, QFont.Weight.DemiBold))
-            p.setPen(theme.text)
-            p.drawText(row, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter, f"{level}%")
+            p.setPen(theme.soft if old else theme.text)
+            p.drawText(row, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter, text)
             if charging:
-                width = p.fontMetrics().horizontalAdvance(f"{level}%")
+                width = p.fontMetrics().horizontalAdvance(text)
                 self._bolt(p, x + cell - width - 9, 13)
             track = QRectF(x, 28, cell, 7)
             p.setPen(Qt.PenStyle.NoPen)
             p.setBrush(theme.fill)
             p.drawRoundedRect(track, 3.5, 3.5)
+            if level is None:
+                continue
+            p.setOpacity(0.4 if old else 1.0)
             full = max(7.0, cell * self.shown.get(key, 0.0) / 100)
             p.setBrush(AMBER if level <= 20 and not charging else GREEN)
             p.drawRoundedRect(QRectF(x, 28, full, 7), 3.5, 3.5)
+            p.setOpacity(1.0)
 
     @staticmethod
     def _bolt(p, x, y):

@@ -69,6 +69,7 @@ class Daemon:
         self.scan_timer = 0
         self.routed = False
         self.battery = {}
+        self.known = {}  # device -> the last level heard for each part
         self.quality = None
         self.blocked = False  # BlueALSA has the music channel
         self.mode = None
@@ -153,7 +154,7 @@ class Daemon:
         if self.battery:
             return self.battery
         level = self.bluez.battery(path)
-        return {} if level is None else {"both": {"level": level, "charging": False}}
+        return {} if level is None else {"both": {"level": level, "charging": False, "old": False}}
 
     def _favourite(self, paired):
         return self.last if self.last in paired else sorted(paired)[0]
@@ -395,7 +396,15 @@ class Daemon:
 
     def _message(self, kind, value):
         if kind == "battery":
-            self.battery = value
+            # The case speaks only through an AirPod that is in it, and an AirPod
+            # only when it is awake. Keep the last word of the silent ones.
+            known = self.known.setdefault(self.connected, {})
+            known.update(value)
+            nothing = {"level": None, "charging": False}
+            self.battery = {
+                part: {**value[part], "old": False} if part in value else {**known.get(part, nothing), "charging": False, "old": True}
+                for part in ("left", "right", "case")
+            }
         else:
             self.mode = value
         self.changed()
