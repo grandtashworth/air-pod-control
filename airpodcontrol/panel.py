@@ -5,7 +5,7 @@ import ctypes.util
 import math
 
 from PyQt6.QtCore import QEasingCurve, QElapsedTimer, QPoint, QPointF, QPropertyAnimation, QRectF, Qt, QTimer, pyqtSignal
-from PyQt6.QtGui import QBrush, QColor, QFont, QGuiApplication, QImage, QLinearGradient, QPainter, QPainterPath, QPen
+from PyQt6.QtGui import QBrush, QColor, QFont, QGuiApplication, QImage, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap
 from PyQt6.QtWidgets import QAbstractButton, QHBoxLayout, QLabel, QSizePolicy, QVBoxLayout, QWidget
 
 from .art import AMBER, BLUE, GREEN, Scene, rgba, smooth
@@ -81,7 +81,7 @@ class Theme:
         self.soft = QColor("#a6a6ad" if dark else "#62626a")
         self.fill = rgba(255, 255, 255, 0.11) if dark else rgba(60, 66, 86, 0.09)
         self.raised = rgba(255, 255, 255, 0.20) if dark else rgba(255, 255, 255, 0.92)
-        self.tint = [rgba(48, 49, 56, 0.84), rgba(28, 29, 34, 0.90)] if dark else [rgba(255, 255, 255, 0.84), rgba(243, 245, 250, 0.90)]
+        self.tint = [rgba(48, 49, 56, 0.84), rgba(28, 29, 34, 0.90)] if dark else [rgba(255, 255, 255, 0.88), rgba(243, 245, 250, 0.92)]
         self.solid = [QColor("#34353c"), QColor("#202126")] if dark else [QColor("#fafbfd"), QColor("#e9edf4")]
 
 
@@ -509,6 +509,10 @@ class Panel(QWidget):
     def _tick(self):
         dt = min(0.05, self.clock.restart() / 1000)
         self.loop += dt
+        # Full rate while things change; half is plenty for gentle bobbing.
+        pace = 16 if self.loop < 2.0 or self.state["phase"] == "setup" else 33
+        if self.ticker.interval() != pace:
+            self.ticker.setInterval(pace)
         self._aim()
         self.scene.step(dt)
         self.modes.glide(dt)
@@ -615,7 +619,23 @@ class Panel(QWidget):
     # -- the glass
 
     def paintEvent(self, event):
+        dpr = self.devicePixelRatioF()
+        key = (self.theme, self.backdrop, dpr)
+        if self._glass_key != key:
+            self._glass_key, self._glass = key, self._draw_glass(dpr)
         p = QPainter(self)
+        p.drawPixmap(0, 0, self._glass)
+        p.setClipRect(QRectF(self.margin, self.margin, WIDTH, HEIGHT))
+        self.scene.paint(p, ART + QPointF(self.margin, self.margin), dpr, self.still)
+
+    _glass_key = _glass = None
+
+    def _draw_glass(self, dpr):
+        """The card and its shadow. Kept, since only the scene moves."""
+        glass = QPixmap(self.size() * dpr)
+        glass.setDevicePixelRatio(dpr)
+        glass.fill(QColor(0, 0, 0, 0) if self.clear else self.theme.solid[1])
+        p = QPainter(glass)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         box = QRectF(self.margin, self.margin, WIDTH, HEIGHT)
         shape = QPainterPath()
@@ -625,14 +645,11 @@ class Panel(QWidget):
             for i in range(MARGIN - 6, 0, -1):  # a soft shadow, in rings
                 p.setBrush(rgba(10, 14, 30, 0.022 * (1 - i / (MARGIN - 5)) ** 2))
                 p.drawRoundedRect(box.adjusted(-i, -i + 5, i, i + 5), RADIUS + i, RADIUS + i)
-        else:
-            p.fillRect(self.rect(), self.theme.solid[1])
         p.save()
         p.setClipPath(shape)
         if self.backdrop is not None:
             p.drawImage(box.topLeft(), self.backdrop)
-        g = _vertical(box, *(self.theme.tint if self.backdrop is not None else self.theme.solid))
-        p.fillRect(box, g)
+        p.fillRect(box, _vertical(box, *(self.theme.tint if self.backdrop is not None else self.theme.solid)))
         p.restore()
         dark = self.theme.dark
         p.setBrush(Qt.BrushStyle.NoBrush)
@@ -643,8 +660,8 @@ class Panel(QWidget):
         top, low = (0.34, 0.07) if dark else (1.0, 0.45)
         p.setPen(QPen(_vertical(box, rgba(255, 255, 255, top), rgba(255, 255, 255, low)), 1.4))
         p.drawPath(rim)
-        p.setClipPath(shape)
-        self.scene.paint(p, ART + QPointF(self.margin, self.margin), self.devicePixelRatioF(), self.still)
+        p.end()
+        return glass
 
 
 def _vertical(box, top, bottom):

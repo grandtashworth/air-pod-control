@@ -5,8 +5,8 @@ import signal
 import sys
 
 from gi.repository import Gio, GLib
-from PyQt6.QtCore import QTimer
-from PyQt6.QtGui import QCursor, QIcon
+from PyQt6.QtCore import QPoint, QTimer
+from PyQt6.QtGui import QCursor, QGuiApplication, QIcon
 from PyQt6.QtWidgets import QApplication, QMenu, QMessageBox, QSystemTrayIcon
 
 from . import INTERFACE, OBJECT_PATH, TRAY_NAME
@@ -29,6 +29,7 @@ def wants_stillness():
 class Tray:
     def __init__(self, app):
         self.state = dict(STARTING)
+        self.spot = None  # where the icon was last clicked
         self.icons = {}
         for on in (False, True):
             self.icons[on] = QIcon()
@@ -51,11 +52,21 @@ class Tray:
         self.changed(self.state)
 
     def anchor(self):
-        box = self.icon.geometry()  # empty when the desktop draws the icon itself
-        return box.center() if box.width() > 1 and box.height() > 1 else QCursor.pos()
+        box = self.icon.geometry()
+        if box.width() > 1 and box.height() > 1:
+            return box.center()
+        # The desktop draws the icon and does not say where. Use the last click
+        # on it, or else the corner next to the desktop's panel.
+        if self.spot is None or not QGuiApplication.screenAt(self.spot):
+            screen = QGuiApplication.primaryScreen()
+            whole, free = screen.geometry(), screen.availableGeometry()
+            low = whole.bottom() - free.bottom() > free.top() - whole.top()
+            return QPoint(whole.right() - 1, whole.bottom() - 1 if low else whole.top() + 1)
+        return self.spot
 
     def clicked(self, reason):
         if reason in (QSystemTrayIcon.ActivationReason.Trigger, QSystemTrayIcon.ActivationReason.DoubleClick):
+            self.spot = QCursor.pos()
             # Clicking the icon has just taken focus from an open window, and
             # so begun to close it. That click means close.
             fading = self.panel.isVisible() and self.panel.fade.endValue() == 0.0

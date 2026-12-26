@@ -337,7 +337,8 @@ class Scene:
             p.setOpacity(alpha)
             art["ground"].draw(p)
             turn = math.cos(math.pi * n["flip"])
-            p.scale(math.copysign(max(abs(turn), 0.015), turn), 1)
+            # Edge on, the case is still about a third as deep as it is wide.
+            p.scale(math.copysign(math.hypot(turn, 0.34 * math.sin(math.pi * n["flip"])), turn), 1)
             if turn >= 0:
                 self._front(p, art, n)
             else:
