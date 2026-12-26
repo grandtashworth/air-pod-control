@@ -16,11 +16,13 @@ READY = bytes.fromhex("01000400")  # how their answer to the handshake starts
 _HEADER = bytes.fromhex("04000400")
 _BATTERY = _HEADER + b"\x04\x00"
 _CONTROL = _HEADER + b"\x09\x00"
+_PLACES = _HEADER + b"\x06\x00"
 _LISTENING_MODE = 0x0D
 
 _PARTS = {0x04: "left", 0x02: "right", 0x08: "case"}
 _CHARGING, _DISCONNECTED = 0x01, 0x04
 
+PLACES = {0x00: "ear", 0x01: "out", 0x02: "case"}
 MODES = {0x01: "off", 0x02: "cancel", 0x03: "transparency", 0x04: "adaptive"}
 
 
@@ -30,7 +32,8 @@ def set_mode(mode):
 
 
 def parse(packet):
-    """Return ("battery", {...}), ("mode", name), or None for anything else."""
+    """Return ("battery", {...}), ("mode", name), ("places", [one for each AirPod]),
+    or None for anything else."""
     if packet.startswith(_BATTERY) and len(packet) > 6:
         found = {}
         for i in range(packet[6]):
@@ -41,6 +44,8 @@ def parse(packet):
             if part in _PARTS and status != _DISCONNECTED and level <= 100:
                 found[_PARTS[part]] = {"level": level, "charging": status == _CHARGING}
         return "battery", found
+    if packet.startswith(_PLACES) and len(packet) >= 8:
+        return "places", [PLACES.get(b) for b in packet[6:8]]
     if packet.startswith(_CONTROL) and len(packet) >= 8 and packet[6] == _LISTENING_MODE:
         mode = MODES.get(packet[7])
         return ("mode", mode) if mode else None

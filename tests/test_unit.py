@@ -2,6 +2,7 @@
 
 import os
 import socket
+import time
 import unittest
 from unittest import mock
 
@@ -40,6 +41,10 @@ class Protocol(unittest.TestCase):
             aap.parse(whole[:n])
         self.assertIsNone(aap.parse(b"\xff" * 40))
         self.assertIsNone(aap.parse(bytes.fromhex("040004000900280100 0000".replace(" ", ""))))
+
+    def test_where_they_are(self):
+        self.assertEqual(aap.parse(bytes.fromhex("0400040006000002")), ("places", ["ear", "case"]))
+        self.assertIsNone(aap.parse(bytes.fromhex("040004000600")))
 
     def test_mode_round_trip(self):
         for mode in aap.MODES.values():
@@ -87,6 +92,24 @@ class Batteries(unittest.TestCase):
         self.assertTrue(d.battery["right"]["old"])
         d._message("battery", {"left": pod, "right": pod})  # both in the ears again
         self.assertEqual(d.battery["case"], {"level": 64, "charging": False, "old": True})
+
+
+class CallingBack(unittest.TestCase):
+    def test_only_when_it_makes_sense(self):
+        from airpodcontrol.daemon import Daemon
+
+        def would(places=("ear", "ear"), age=6, parting=False, returns=()):
+            d, now = Daemon.__new__(Daemon), time.monotonic()
+            d.places, d.since, d.parting, d.returns = list(places), now - age, parting, [now - r for r in returns]
+            return d._should_call_back()
+
+        self.assertTrue(would())
+        self.assertTrue(would(places=("out", "case")))
+        self.assertTrue(would(places=()))  # dropped before they could say
+        self.assertFalse(would(places=("case", "case")))  # put away
+        self.assertFalse(would(age=600))  # a phone may have them
+        self.assertFalse(would(parting=True))  # asked to disconnect
+        self.assertFalse(would(returns=(5, 20, 40)))  # it keeps happening
 
 
 class Quality(unittest.TestCase):

@@ -25,5 +25,7 @@ test and release it.
   mode when a program opens `bluez_input.*`; making that the default input is enough.
   Outputs and inputs vanish for a moment during the change: that is not a disconnect.
 - The microphone test measures loudness and never stores or sends sound. Keep it so.
+- AirPods hang up when their empty case shuts (seen on Pro 3). `_should_call_back` tells
+  that from being put away by where each AirPod says it is.
 - Install tests must run as an ordinary user. 0.1.0 shipped a folder only root
   could read and tests run as root passed. dpkg keeps a folder's old mode on upgrade.

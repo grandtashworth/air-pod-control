@@ -86,6 +86,12 @@ If the page says something else is to blame:
 The case can only report through an AirPod that is inside it. Put one in with
 the lid open. After that its last level stays, dimmed.
 
+### They disconnect when I shut the case
+
+AirPods hang up when the empty case shuts. Air Pod Control calls them back within
+a few seconds, up to a minute and a half after they connect. Later than that it
+leaves them, since a phone may have taken them: click **Connect**.
+
 ### Pairing fails every time
 
 Some Bluetooth adapters pair with AirPods only in

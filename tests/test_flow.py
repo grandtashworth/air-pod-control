@@ -118,14 +118,25 @@ class Flow(unittest.TestCase):
         self.call("SetMicrophone", "(b)", True)
         self.until("and to the AirPods again", lambda: self.state["mic"]["on"] and mic() == MIC)
 
+        log = len(self.bluez.log)
         self.bluez.leave()
+        self.until("they hang up when the case shuts", phase("ready"))
+        self.until("and are called back", lambda: "Connect" in self.bluez.log[log:] and self.state["phase"] == "connected" and self.state["routed"])
+        self.until("with the microphone", lambda: self.state["mic"] and self.state["mic"]["on"] and mic() == MIC, 12)
+        self.call("Disconnect")
         self.until("AirPods put away", phase("ready"))
         self.until("the webcam is the microphone again", lambda: mic() == "webcam")
         self.until("sound returns to the speakers", lambda: self.default() == "speakers" and self.player_is_on("speakers"))
         self.bluez.arrive()
         self.until("they connect by themselves and sound follows", lambda: self.state["phase"] == "connected" and self.state["routed"] and self.player_is_on(SINK))
+        log = len(self.bluez.log)
         self.call("Disconnect")
         self.until("disconnects", phase("ready"))
+        end = time.time() + 4
+        while time.time() < end:
+            GLib.MainContext.default().iteration(False)
+            time.sleep(0.005)
+        self.assertNotIn("Connect", self.bluez.log[log:])  # and is left alone
         self.assertEqual(self.default(), "speakers")
 
         self.bluez.fail["Connect"] = ("org.bluez.Error.Failed", "br-connection-page-timeout")

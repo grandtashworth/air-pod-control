@@ -8,6 +8,7 @@ import json
 import logging
 import signal
 import subprocess
+import time
 
 from gi.repository import Gio, GLib
 
@@ -39,6 +40,11 @@ SCAN_SECONDS = 180
 SOUND_SECONDS = 15
 JUDGE_SECONDS = 6  # the music channel can open a little after the telephone one
 CLOSE_BY = -65  # dBm; a case further away is probably someone else's
+# Shutting the empty case makes AirPods hang up on everybody. An iPhone calls
+# straight back; so does this, but only this soon after connecting, since later
+# on it is more likely that a phone has taken them.
+FRESH_SECONDS = 90
+CALL_BACK = (2, 3, 6)  # seconds before each try
 BLUEALSA_UNITS = ("bluealsa-aplay", "bluealsa", "bluez-alsa-aplay", "bluez-alsa")
 
 
@@ -80,6 +86,11 @@ class Daemon:
         self.mic = None  # what the window shows about it
         self.mic_tried = False  # once per connection; after that it is up to the person
         self.last = None
+        self.places = []  # where each AirPod is: ear, out or case
+        self.since = 0.0  # when they connected
+        self.parting = False  # we hung up, so do not call back
+        self.calls = []  # waits left while calling back
+        self.returns = []  # when that was needed, so it cannot go on for ever
         self.link = None
         self.said = None
         self.due = 0
@@ -237,6 +248,7 @@ class Daemon:
 
         def begin():
             if attempt == self.attempt:
+                self.parting = False
                 self._link(attempt, path) if paired else self._pair(attempt, path)
             return False
 
@@ -398,11 +410,19 @@ class Daemon:
 
     def _settle(self):
         self.last = self.target or self.connected
+        self.calls = []
         GLib.timeout_add_seconds(JUDGE_SECONDS, self._judge, self.last)
         self.step = self.target = None
         self.changed()
 
     def _fail(self, code):
+        if self.calls:
+            path = self.target or self.last
+            self.attempt += 1
+            self.step = self.target = None
+            self._call_back(path)
+            self.changed()
+            return
         log.warning("could not connect: %s", code)
         self.attempt += 1
         self.error = code
@@ -421,7 +441,9 @@ class Daemon:
 
     def _arrived(self, path):
         self.connected = path
-        self.battery, self.mode = {}, None
+        self.since = time.monotonic()
+        self.parting = False
+        self.battery, self.mode, self.places = {}, None, []
         self.router.watch(True)
         self.link = Link(self.bluez.devices()[path]["Address"], self._message)
         if self.target != path:  # they connected by themselves
@@ -430,7 +452,24 @@ class Daemon:
             self.error = None
             self._await_sound(self.attempt, path)
 
+    def _should_call_back(self):
+        now = time.monotonic()
+        self.returns = [t for t in self.returns if now - t < 180]
+        put_away = self.places == ["case", "case"]
+        return not self.parting and not put_away and now - self.since < FRESH_SECONDS and len(self.returns) < 3
+
+    def _call_back(self, path):
+        attempt = self.attempt
+
+        def call():
+            if attempt == self.attempt and not self.connected and not self.scanning:
+                self.connect(path)
+            return False
+
+        GLib.timeout_add_seconds(self.calls.pop(0), call)
+
     def _gone(self):
+        path, back = self.connected, self._should_call_back()
         self.connected = self.quality = None
         self.blocked = False
         self.battery, self.mode = {}, None
@@ -445,7 +484,14 @@ class Daemon:
             self.router.mic_off()
         self.routed = self.mic_tried = False
         self.mic = None
-        if self.step == "sound":
+        if back:
+            log.info("they hung up just after connecting; calling back")
+            self.returns.append(time.monotonic())
+            self.attempt += 1
+            self.step = self.target = None
+            self.calls = list(CALL_BACK)
+            self._call_back(path)
+        elif self.step == "sound":
             self._fail("unreachable")
 
     def _message(self, kind, value):
@@ -459,6 +505,8 @@ class Daemon:
                 part: {**value[part], "old": False} if part in value else {**known.get(part, nothing), "charging": False, "old": True}
                 for part in ("left", "right", "case")
             }
+        elif kind == "places":
+            self.places = value
         else:
             self.mode = value
         self.changed()
@@ -491,6 +539,8 @@ class Daemon:
 
     def disconnect(self):
         path = self.connected or self.target
+        self.parting = True
+        self.calls = []
         self.attempt += 1
         self.step = self.target = self.error = None
         if path:
@@ -500,7 +550,7 @@ class Daemon:
     def forget(self, path):
         device = self.bluez.devices().get(path)
         if device and models.is_airpods(device):
-            self.error = None
+            self.error, self.parting = None, True
             adapter = path.rsplit("/", 1)[0]
             self.bluez.call(adapter, ADAPTER, "RemoveDevice", GLib.Variant("(o)", (path,)))
 
@@ -572,6 +622,7 @@ class Daemon:
             self.connect(path)
             return False
 
+        self.parting = True
         self.bluez.call(path, DEVICE, "Disconnect", None, lambda *_: GLib.timeout_add_seconds(2, again))
 
     def free_audio(self):
@@ -587,6 +638,7 @@ class Daemon:
             self.error = None
             if path:
                 # The AirPods have to reconnect to be offered to PipeWire.
+                self.parting = True
                 self.bluez.call(path, DEVICE, "Disconnect", None, lambda *_: GLib.timeout_add_seconds(2, again))
 
         def again():
