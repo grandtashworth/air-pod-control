@@ -13,6 +13,12 @@ picture, and this computer's sound plays through your AirPods.
   connect without a click.
 - **Battery and noise control.** Left, right and case levels, and noise
   cancellation, transparency or adaptive on the models that have them.
+- **Tells you why it crackles.** Weak signal, busy computer or wrong sound mode
+  all sound alike. It knows which, and offers the fix.
+
+Tried so far with AirPods Pro 3. Other models should work, and
+[reports](https://github.com/grandtashworth/air-pod-control/issues/new/choose)
+are welcome.
 
 ## Install
 
@@ -40,33 +46,68 @@ Without it, open the window from the applications menu.
 
 They stay paired with your phone too. Whichever device connects last has them.
 
-## If something is wrong
+## Troubleshooting
 
-The window says what happened and what to try. More detail:
+### It crackles, or sounds like a telephone
+
+This is the one to check first. It feels like a bad Bluetooth connection and
+usually isn't.
+
+1. Click the bars at the top left of the window, or **Connection** in the icon's
+   menu.
+2. If it says **telephone mode**, click **Get full quality**, then **Turn off
+   BlueALSA**, and enter your password.
+3. The AirPods reconnect by themselves in a few seconds, in music mode.
+
+<p align="center"><img src="docs/full-quality.png" width="750" alt="The Connection page saying the sound is in telephone mode, then the offer to turn off BlueALSA, then the same page in music mode"></p>
+
+BlueALSA is an older audio service, often installed as `bluez-alsa-utils`. It can
+take the AirPods' music channel before PipeWire or PulseAudio sees it. That
+leaves the telephone channel, which is mono and turns every small loss into a
+crackle, or no sound at all. Anything you set up to use BlueALSA stops when you
+turn it off. To have it back:
+
+```sh
+sudo systemctl enable --now bluealsa bluealsa-aplay
+```
+
+If the page says something else is to blame:
+
+| It says | Try |
+|---|---|
+| The signal is weak or fair | Move closer, or choose **Steady** |
+| This computer is too busy | Close something heavy |
+| All good, but it still breaks up | **Reconnect**, then **Steady** |
+
+### The case shows no battery level
+
+The case can only report through an AirPod that is inside it. Put one in with
+the lid open. After that its last level stays, dimmed.
+
+### Pairing fails every time
+
+Some Bluetooth adapters pair with AirPods only in
+classic mode. Set `ControllerMode = bredr` under `[General]` in
+`/etc/bluetooth/main.conf` and restart `bluetooth`. Low Energy devices, such as
+some mice, stop working while it is set.
+
+### Calls sound worse than music
+
+The microphone uses Bluetooth's telephone mode, which lowers sound
+quality while it is on. Air Pod Control chooses the good-quality mode when it
+connects and leaves your microphone as it was.
+
+### Something else
+
+The window says what happened and what to try. For more detail:
 
 ```sh
 air-pod-control --status                      # what the service knows
 journalctl --user -u air-pod-control          # what it has been doing
 ```
 
-**The sound breaks up.** Click the bars at the top left of the window, or
-**Connection** in the icon's menu. It says whether the signal, this computer or
-the sound mode is to blame, and lets you choose a steadier mode or reconnect.
-
-**Telephone quality, or no sound, because of BlueALSA.** BlueALSA is an older
-audio service that can take the music channel before PipeWire or PulseAudio
-sees it. The window notices and offers to turn it off, after asking for your
-password. Anything you set up to use BlueALSA stops too. To have it back:
-`sudo systemctl enable --now bluealsa`.
-
-**Pairing fails every time.** Some Bluetooth adapters pair with AirPods only in
-classic mode. Set `ControllerMode = bredr` under `[General]` in
-`/etc/bluetooth/main.conf` and restart `bluetooth`. Low Energy devices, such as
-some mice, stop working while it is set.
-
-**Calls.** The microphone uses Bluetooth's telephone mode, which lowers sound
-quality while it is on. Air Pod Control chooses the good-quality mode when it
-connects and leaves your microphone as it was.
+Then [tell us about it](https://github.com/grandtashworth/air-pod-control/issues/new/choose).
+`--status` leaves out your AirPods' name and address; the journal does not.
 
 ## How it works
 
