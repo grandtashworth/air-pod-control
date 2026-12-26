@@ -140,6 +140,9 @@ class SideChannel(unittest.TestCase):
             return ours
 
         link = Link("AA", lambda *m: got.append(m), opener)
+        self.spin(lambda: hear() or sent)
+        self.assertEqual(sent, [aap.HANDSHAKE])
+        theirs.send(aap.READY + bytes(14))
         self.spin(hear)
         self.assertEqual(sent, [aap.HANDSHAKE, aap.FEATURES, aap.NOTIFY])
         theirs.send(aap.set_mode("cancel"))
@@ -148,6 +151,33 @@ class SideChannel(unittest.TestCase):
         theirs.close()
         self.spin(lambda: len(opened) == 2)  # tried again
         self.assertFalse(link.send(b"x"))
+        link.close()
+
+
+    def test_airpods_that_miss_the_first_request(self):
+        ours, theirs = socket.socketpair(socket.AF_UNIX, socket.SOCK_SEQPACKET)
+        ours.setblocking(False)
+        theirs.setblocking(False)
+        battery = bytes.fromhex("04000400040003020161020104016202010801000401")
+        asked, got = [], []
+
+        def pods():
+            try:
+                packet = theirs.recv(100)
+            except BlockingIOError:
+                return bool(got)
+            if packet == aap.HANDSHAKE:
+                theirs.send(aap.READY + bytes(14))
+            elif packet == aap.NOTIFY:
+                asked.append(packet)
+                if len(asked) == 2:  # the first one fell on deaf ears
+                    theirs.send(battery)
+            return bool(got)
+
+        with mock.patch("airpodcontrol.link._ASK_AGAIN", 1):
+            link = Link("AA", lambda *m: got.append(m), lambda _: ours)
+            self.spin(pods)
+        self.assertEqual(got[0][0], "battery")
         link.close()
 
 

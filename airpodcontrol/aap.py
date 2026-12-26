@@ -11,6 +11,8 @@ FEATURES = bytes.fromhex("040004004d00ff00000000000000")
 # AirPods Pro 3 leave battery levels out if any of these bits is clear.
 NOTIFY = bytes.fromhex("040004000f00ffffffff")
 
+READY = bytes.fromhex("01000400")  # how their answer to the handshake starts
+
 _HEADER = bytes.fromhex("04000400")
 _BATTERY = _HEADER + b"\x04\x00"
 _CONTROL = _HEADER + b"\x09\x00"

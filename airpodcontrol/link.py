@@ -11,6 +11,8 @@ from . import aap
 
 log = logging.getLogger(__name__)
 _RETRIES = 5
+_ASK_AGAIN = 3  # seconds
+_ASKS = 6
 
 
 def _open(address):
@@ -59,17 +61,28 @@ class Link:
         flags = GLib.IOCondition.IN | GLib.IOCondition.ERR | GLib.IOCondition.HUP
         self._sources = [
             GLib.io_add_watch(self._socket.fileno(), GLib.PRIORITY_DEFAULT, flags, self._readable),
-            # They ignore anything sent before the handshake has sunk in.
-            GLib.timeout_add(400, self._subscribe),
+            GLib.timeout_add_seconds(_ASK_AGAIN, self._ask_again),
         ]
+        self._ready = self._told = False
+        self._asks = 0
         self.send(aap.HANDSHAKE)
         return False
 
-    def _subscribe(self):
-        self._sources = self._sources[:1]
+    def _ask(self):
         self.send(aap.FEATURES)
         self.send(aap.NOTIFY)
-        return False
+
+    def _ask_again(self):
+        """Fresh from the case they can miss a request, so repeat it until the
+        battery levels come, which they send at once when they have heard."""
+        self._asks += 1
+        if self._told or self._asks > _ASKS:
+            self._sources = self._sources[:1]
+            return False
+        if not self._ready:
+            self.send(aap.HANDSHAKE)
+        self._ask()
+        return True
 
     def _readable(self, _fd, _condition):
         try:
@@ -85,8 +98,12 @@ class Link:
             self._lost(error)
             return False
         self._tries = 0
+        if packet.startswith(aap.READY) and not self._ready:
+            self._ready = True
+            self._ask()  # they ignore anything sent before this
         message = aap.parse(packet)
         if message:
+            self._told = self._told or message[0] == "battery"
             self.on_message(*message)
         return True
 
