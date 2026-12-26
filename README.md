@@ -49,6 +49,10 @@ air-pod-control --status                      # what the service knows
 journalctl --user -u air-pod-control          # what it has been doing
 ```
 
+**The sound breaks up.** Click the bars at the top left of the window, or
+**Connection** in the icon's menu. It says whether the signal, this computer or
+the sound mode is to blame, and lets you choose a steadier mode or reconnect.
+
 **Telephone quality, or no sound, because of BlueALSA.** BlueALSA is an older
 audio service that can take the music channel before PipeWire or PulseAudio
 sees it. The window notices and offers to turn it off, after asking for your

@@ -17,6 +17,7 @@ BASE = {"error": None, "device": DEVICE, "paired": 1, "scanning": False, "nearby
         "mode": None, "routed": False, "step": None}  # fmt: skip
 LEVELS = {"left": {"level": 86, "charging": False}, "right": {"level": 17, "charging": False}, "case": {"level": 64, "charging": True}}
 MODES = ["off", "transparency", "adaptive", "cancel"]
+TUNED = {"phase": "connected", "routed": True, "tuning": True, "health": {"signal": "strong", "late": 0}}
 SHOTS = {
     "setup-lid": ({"phase": "setup", "scanning": True, "device": None, "paired": 0}, 2.5),
     "setup-button": ({"phase": "setup", "scanning": True, "device": None, "paired": 0, "nearby": "AirPods Pro 2"}, 6.0),
@@ -27,6 +28,8 @@ SHOTS = {
     "connected": ({"phase": "connected", "battery": LEVELS, "modes": MODES, "mode": "adaptive", "routed": True}, 3),
     "telephone": ({"phase": "connected", "battery": LEVELS, "modes": MODES, "mode": "off", "routed": True,
                    "quality": "telephone", "blocked": True}, 3),
+    "tune-telephone": ({**TUNED, "quality": "telephone", "blocked": True}, 3),
+    "tune-music": ({**TUNED, "quality": "music", "codecs": ["sbc", "aac", "sbcxq"], "codec": "sbcxq"}, 3),
     "elsewhere": ({"phase": "connected", "battery": {"both": {"level": 70, "charging": False}}}, 3),
     "ready": ({"phase": "ready"}, 2),
     "off": ({"phase": "off", "device": None}, 1),
@@ -44,6 +47,7 @@ class Quiet:
 def shoot(extra, seconds, dark):
     panel = Panel(Quiet())
     panel.theme = Theme(dark)
+    panel.tuning = extra.get("tuning", False)
     panel.present({**BASE, **extra})
     panel.show()
     panel.setFocus()
@@ -70,11 +74,11 @@ if __name__ == "__main__":
             picture.save(f"{out}/{name}-{'dark' if dark else 'light'}.png")
             pictures.append(picture)
         w, h = pictures[0].width() // 2, pictures[0].height() // 2
-        sheet = QImage(w * 7, h * 2, QImage.Format.Format_RGB32)
+        sheet = QImage(w * 8, h * 2, QImage.Format.Format_RGB32)
         sheet.fill(QColor("#3c4a68" if dark else "#b9c8e6"))
         p = QPainter(sheet)
         p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
         for i, picture in enumerate(pictures):
-            p.drawPixmap(QRectF(i % 7 * w, i // 7 * h, w, h), QPixmap(picture), QRectF(picture.rect()))
+            p.drawPixmap(QRectF(i % 8 * w, i // 8 * h, w, h), QPixmap(picture), QRectF(picture.rect()))
         p.end()
         sheet.save(f"{out}/sheet-{'dark' if dark else 'light'}.png")

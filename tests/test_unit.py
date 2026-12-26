@@ -9,7 +9,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from gi.repository import GLib
 
-from airpodcontrol import aap, models
+from airpodcontrol import aap, health, models
 from airpodcontrol.audio import Router
 from airpodcontrol.link import Link
 
@@ -86,6 +86,33 @@ class Quality(unittest.TestCase):
         self.assertEqual(self.judge("headset-head-unit", "off", "headset-head-unit-cvsd", "headset-head-unit"), "telephone")
 
 
+    def test_codecs(self):
+        text = "High Fidelity Playback (A2DP Sink, codec {})"
+        profiles = {
+            "off": {"description": "Off"},
+            "a2dp-sink-sbc": {"description": text.format("SBC")},
+            "a2dp-sink-sbc_xq": {"description": text.format("SBC-XQ")},
+            "a2dp-sink": {"description": text.format("AAC")},
+            "headset-head-unit": {"description": "Headset Head Unit (HSP/HFP, codec mSBC)"},
+        }
+        card = {"name": "bluez_card.AA_BB", "active_profile": "a2dp-sink", "profiles": profiles}
+        with mock.patch("airpodcontrol.audio._list", return_value=[card]):
+            found, now = Router(None).codecs("AA:BB")
+        self.assertEqual(found, {"sbc": "a2dp-sink-sbc", "sbcxq": "a2dp-sink-sbc_xq", "aac": "a2dp-sink"})
+        self.assertEqual(now, "aac")
+
+    def test_late_sound(self):
+        head = "S   ID  QUANT   RATE    WAIT    BUSY   W/Q   B/Q  ERR FORMAT           NAME\n"
+        row = "R  161   1024  48000 112.4us  54.1us  0.01  0.00    {}    S16LE 1 16000 bluez_output.AA_BB.1\n"
+        self.assertEqual(health.late(head + row.format(0) + head + row.format(7)), 7)
+        self.assertIsNone(health.late(head))
+        self.assertIsNone(health.late(""))
+
+    def test_signal_without_an_adapter(self):
+        self.assertIsNone(health.signal("/org/bluez/hci99", "AA:BB:CC:DD:EE:FF"))
+        self.assertEqual([health.grade(r) for r in (0, -8, -20)], ["strong", "fair", "weak"])
+
+
 class SideChannel(unittest.TestCase):
     def spin(self, until, seconds=3):
         end = GLib.get_monotonic_time() + seconds * 1000000
@@ -142,10 +169,11 @@ class Window(unittest.TestCase):
         states = [extra for extra, _ in SHOTS.values()]
         states += [{"phase": p, "error": e} for e in PROBLEMS for p in ("setup", "off", "ready", "connected")]
         for extra in states:
+            panel.tuning = extra.get("tuning", False)
             panel.present({**BASE, **extra})
             panel.show()
             self.app.processEvents()
-            shown = [w for w in panel.children() if w.isWidgetType() and w.isVisible() and w is not panel.cross]
+            shown = [w for w in panel.children() if w.isWidgetType() and w.isVisible() and w not in (panel.cross, panel.bars)]
             for a in shown:
                 self.assertGreaterEqual(a.height(), a.minimumSizeHint().height(), extra)
                 for b in shown:

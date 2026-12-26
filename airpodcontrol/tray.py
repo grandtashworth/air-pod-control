@@ -41,6 +41,7 @@ class Tray:
         menu = QMenu()
         self.open_item = menu.addAction("Open", self.show)
         self.link_item = menu.addAction("Connect", self.toggle)
+        self.tune_item = menu.addAction("Connection", self.tune)
         self.new_item = menu.addAction("Set up other AirPods", self.set_up)
         menu.addSeparator()
         # Not quit(): that asks open windows first, and the panel only hides.
@@ -89,6 +90,10 @@ class Tray:
         self.show()
         self.client.call("Scan", True)
 
+    def tune(self):
+        self.show()
+        self.panel.tune(True)
+
     def toggle(self):
         if self.state["phase"] == "ready":
             self.panel.reveal(self.anchor())
@@ -105,6 +110,7 @@ class Tray:
         self.icon.setToolTip(self.summary())
         self.link_item.setText("Disconnect" if phase in ("connected", "connecting") else "Connect")
         self.link_item.setEnabled(phase in ("connected", "connecting", "ready"))
+        self.tune_item.setEnabled(live)
         self.new_item.setEnabled(phase in ("ready", "setup", "connected"))
         if phase == before["phase"]:
             return

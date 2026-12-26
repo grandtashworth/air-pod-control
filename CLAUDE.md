@@ -19,5 +19,7 @@ test and release it.
 - `Panel.closeEvent` refuses to close, so quit with `app.exit(0)`, not `quit()`.
 - Look at a change: `python3 tests/shots.py /tmp/shots`, then read `sheet-light.png`.
 - After changing the artwork run `packaging/icon.py` and `tests/demo.py`.
+- `health.py` reads signal strength and late sound. It cannot see packets lost in the
+  air, so never write that nothing is being lost.
 - Install tests must run as an ordinary user. 0.1.0 shipped a folder only root
   could read and tests run as root passed. dpkg keeps a folder's old mode on upgrade.

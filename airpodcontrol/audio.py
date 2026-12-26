@@ -67,6 +67,29 @@ class Router:
                 return "call" if good else "telephone"
         return None
 
+    def codecs(self, address):
+        """({codec: profile} for music, the codec in use or None)."""
+        for card in _list("cards"):
+            if not _belongs(card["name"], address, ("bluez_card",)):
+                continue
+            found, now = {}, None
+            for name, profile in card.get("profiles", {}).items():
+                m = re.search(r"codec ([^)]+)\)", profile.get("description", ""))
+                if m and name.startswith("a2dp") and profile.get("available", True):
+                    active = name == card.get("active_profile")
+                    if active or _bare(m[1]) not in found:
+                        found[_bare(m[1])] = name
+                    if active:
+                        now = _bare(m[1])
+            return found, now
+        return {}, None
+
+    def set_codec(self, address, codec):
+        profile = self.codecs(address)[0].get(codec)
+        for card in _list("cards"):
+            if profile and _belongs(card["name"], address, ("bluez_card",)):
+                _pactl("set-card-profile", card["name"], profile)
+
     def use_good_sound(self, address):
         """Leave the telephone-quality profile, if that is where it started."""
         for card in _list("cards"):

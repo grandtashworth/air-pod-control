@@ -11,7 +11,7 @@ import subprocess
 
 from gi.repository import Gio, GLib
 
-from . import BUS_NAME, INTERFACE, OBJECT_PATH, __version__, aap, models
+from . import BUS_NAME, INTERFACE, OBJECT_PATH, __version__, aap, health, models
 from .audio import Router
 from .bluez import ADAPTER, DEVICE, Bluez, error_name
 from .link import Link
@@ -28,6 +28,9 @@ XML = f"""<node><interface name="{INTERFACE}">
 <method name="SetRouting"><arg type="b" name="on" direction="in"/></method>
 <method name="SetNoiseMode"><arg type="s" name="mode" direction="in"/></method>
 <method name="FreeAudio"/>
+<method name="Measure"/>
+<method name="SetCodec"><arg type="s" name="codec" direction="in"/></method>
+<method name="Reconnect"/>
 <signal name="StateChanged"><arg type="s"/></signal>
 </interface></node>"""
 
@@ -69,6 +72,9 @@ class Daemon:
         self.quality = None
         self.blocked = False  # BlueALSA has the music channel
         self.mode = None
+        self.codecs, self.codec = [], None
+        self.health = None  # only while someone is looking
+        self.late_before = None
         self.last = None
         self.link = None
         self.said = None
@@ -137,6 +143,9 @@ class Daemon:
             "routed": live and self.routed,
             "quality": self.quality if live else None,
             "blocked": live and self.blocked,
+            "codecs": self.codecs if live else [],
+            "codec": self.codec if live else None,
+            "health": self.health if live else None,
             "error": self.error,
         }
 
@@ -301,6 +310,8 @@ class Daemon:
         if not device or path != self.connected:
             return False
         self.quality = self.router.quality(device["Address"])
+        found, self.codec = self.router.codecs(device["Address"])
+        self.codecs = [c for c in ("sbc", "aac", "sbcxq") if c in found]
         if self.quality != "telephone":
             self.blocked = False
             self.changed()
@@ -371,6 +382,7 @@ class Daemon:
         self.connected = self.quality = None
         self.blocked = False
         self.battery, self.mode = {}, None
+        self.codecs, self.codec, self.health, self.late_before = [], None, None, None
         self.router.watch(False)
         if self.link:
             self.link.close()
@@ -447,6 +459,58 @@ class Daemon:
             self.mode = mode  # they confirm, or correct it, a moment later
             self.changed()
 
+    def measure(self):
+        """One reading. The window asks every few seconds while it shows them."""
+        path = self.connected
+        device = self.bluez.devices().get(path)
+        if not device:
+            return
+        strength = health.signal(path.rsplit("/", 1)[0], device["Address"])
+
+        def counted(late):
+            if path != self.connected:
+                return
+            if self.late_before is None or (late or 0) < self.late_before:
+                self.late_before = late
+            fresh = late - self.late_before if late is not None else 0
+            self.health = {"signal": strength, "late": fresh}
+            self._judge(path)
+            self.changed()
+
+        health.count_late(counted)
+
+    def set_codec(self, codec):
+        path = self.connected
+        device = self.bluez.devices().get(path)
+        if not device or codec not in self.codecs:
+            return
+        routed, left = self.routed, 12
+        self.router.set_codec(device["Address"], codec)
+
+        def follow():  # the output is made anew, so take the sound back to it
+            nonlocal left
+            left -= 1
+            if path != self.connected:
+                return False
+            if not routed or self.router.route_to(device["Address"]):
+                self._judge(path)
+                self._sound_changed()
+                return False
+            return left > 0
+
+        GLib.timeout_add(500, follow)
+
+    def reconnect(self):
+        path = self.connected
+        if not path:
+            return
+
+        def again():
+            self.connect(path)
+            return False
+
+        self.bluez.call(path, DEVICE, "Disconnect", None, lambda *_: GLib.timeout_add_seconds(2, again))
+
     def free_audio(self):
         """Turn BlueALSA off, with the desktop asking for a password."""
         units = [u for u in BLUEALSA_UNITS if subprocess.run(["systemctl", "-q", "is-active", u]).returncode == 0]
@@ -490,6 +554,9 @@ class Daemon:
                 "SetRouting": self.set_routing,
                 "SetNoiseMode": self.set_mode,
                 "FreeAudio": self.free_audio,
+                "Measure": self.measure,
+                "SetCodec": self.set_codec,
+                "Reconnect": self.reconnect,
             }[method](*args)
 
 

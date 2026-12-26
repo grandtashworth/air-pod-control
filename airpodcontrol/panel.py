@@ -35,6 +35,33 @@ MODE_TIPS = {
     "cancel": "Active noise cancellation",
 }
 
+CODEC_NAMES = {"sbc": "Steady", "aac": "AAC", "sbcxq": "Rich"}
+CODEC_TIPS = {
+    "sbc": "SBC: copes best with a poor signal",
+    "aac": "AAC: what an iPhone uses",
+    "sbcxq": "SBC-XQ: more detail, needs a good signal",
+}
+
+
+def verdict(state):
+    """What is wrong with the connection, or that nothing is."""
+    health = state.get("health")
+    if state.get("quality") == "telephone":
+        return "The sound is in telephone mode: mono, and any small loss is heard as a crackle."
+    if state.get("quality") == "call":
+        return "In a call, so the sound is in telephone mode until it ends."
+    if not health:
+        return "Measuring…"
+    if health["signal"] == "weak":
+        return "The signal is weak. Move closer, or away from other wireless devices."
+    if health["late"] > 2:
+        return "This computer is too busy to keep the sound going. Close something heavy."
+    if health["signal"] == "fair":
+        return "The signal is fair. If the sound breaks up, move closer or choose Steady."
+    if not health["signal"]:
+        return "This computer is keeping up. The Bluetooth adapter doesn’t report its signal."
+    return "All good: a strong signal, and this computer is keeping up."
+
 
 def is_dark():
     hints = QGuiApplication.styleHints()
@@ -133,12 +160,13 @@ class Button(QAbstractButton):
         p.drawText(self.rect(), Qt.AlignmentFlag.AlignCenter, self.text())
 
 
-class Cross(QAbstractButton):
-    def __init__(self, panel):
+class Round(QAbstractButton):
+    def __init__(self, panel, name):
         super().__init__(panel)
         self.panel = panel
         self.setFixedSize(28, 28)
-        self.setAccessibleName("Close")
+        self.setAccessibleName(name)
+        self.setToolTip(name)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setFocusPolicy(Qt.FocusPolicy.TabFocus)
 
@@ -154,23 +182,34 @@ class Cross(QAbstractButton):
         p.setBrush(color)
         p.drawEllipse(QRectF(1, 1, 26, 26))
         p.setPen(QPen(self.panel.theme.soft, 1.8, cap=Qt.PenCapStyle.RoundCap))
+        self.draw(p)
+
+
+class Cross(Round):
+    def draw(self, p):
         p.drawLine(QPointF(10, 10), QPointF(18, 18))
         p.drawLine(QPointF(18, 10), QPointF(10, 18))
 
 
+class Bars(Round):
+    def draw(self, p):
+        for i, top in enumerate((16.0, 13.0, 9.5)):
+            p.drawLine(QPointF(9.5 + i * 4.5, 18.5), QPointF(9.5 + i * 4.5, top))
+
+
 class Modes(QWidget):
-    """Noise control: one capsule that slides between the choices."""
+    """One capsule that slides between the choices."""
 
     picked = pyqtSignal(str)
 
-    def __init__(self, panel):
+    def __init__(self, panel, name, names, tips):
         super().__init__(panel)
-        self.panel = panel
+        self.panel, self.names, self.tips = panel, names, tips
         self.setFixedHeight(38)
         self.setFocusPolicy(Qt.FocusPolicy.TabFocus)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setMouseTracking(True)
-        self.setAccessibleName("Noise control")
+        self.setAccessibleName(name)
         self.modes, self.mode, self.at = [], None, 0.0
 
     def show_modes(self, modes, mode):
@@ -178,7 +217,7 @@ class Modes(QWidget):
         self.modes, self.mode = modes, mode
         if fresh and mode in modes:
             self.at = float(modes.index(mode))
-        self.setAccessibleDescription(MODE_TIPS.get(mode, ""))
+        self.setAccessibleDescription(self.tips.get(mode, ""))
         self.update()
 
     def glide(self, dt):
@@ -193,7 +232,7 @@ class Modes(QWidget):
 
     def mouseMoveEvent(self, event):
         if self.modes:
-            self.setToolTip(MODE_TIPS[self.modes[self._index(event.position().x())]])
+            self.setToolTip(self.tips[self.modes[self._index(event.position().x())]])
 
     def mousePressEvent(self, event):
         if self.modes and event.button() == Qt.MouseButton.LeftButton:
@@ -226,7 +265,7 @@ class Modes(QWidget):
             on = mode == self.mode
             p.setFont(font(12, QFont.Weight.DemiBold if on else QFont.Weight.Medium))
             p.setPen(theme.text if on else theme.soft)
-            p.drawText(QRectF(i * cell, 0, cell, box.height()), Qt.AlignmentFlag.AlignCenter, MODE_NAMES[mode])
+            p.drawText(QRectF(i * cell, 0, cell, box.height()), Qt.AlignmentFlag.AlignCenter, self.names[mode])
 
 
 class Batteries(QWidget):
@@ -312,15 +351,20 @@ class Panel(QWidget):
         if self.clear:
             self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
 
-        self.cross = Cross(self)
+        self.cross = Cross(self, "Close")
         self.cross.move(self.margin + WIDTH - 44, self.margin + 16)
         self.cross.clicked.connect(self.dismiss)
+        self.bars = Bars(self, "Connection")
+        self.bars.move(self.margin + 16, self.margin + 16)
+        self.bars.clicked.connect(lambda: self.tune(not self.tuning))
         self.title = self._label(22, QFont.Weight.Bold)
         self.note = self._label(14)
         self.steps = [self._label(14), self._label(14)]
         self.hint = self._label(12)
         self.batteries = Batteries(self)
-        self.modes = Modes(self)
+        self.codecs = Modes(self, "Sound mode", CODEC_NAMES, CODEC_TIPS)
+        self.codecs.picked.connect(lambda c: self.client.call("SetCodec", c))
+        self.modes = Modes(self, "Noise control", MODE_NAMES, MODE_TIPS)
         self.modes.picked.connect(lambda m: self.client.call("SetNoiseMode", m))
         self.main, self.second, self.link = Button(self), Button(self, "plain"), Button(self, "link")
         self.actions = {}
@@ -338,6 +382,7 @@ class Panel(QWidget):
         words.addWidget(self.hint)
         words.addWidget(self.batteries)
         words.addWidget(self.modes)
+        words.addWidget(self.codecs)
         words.addStretch(1)
         row = QHBoxLayout()
         row.setSpacing(10)
@@ -434,6 +479,17 @@ class Panel(QWidget):
                 if state.get("blocked"):
                     second, main = None, ("Get full quality", lambda: self._explain(True))
 
+        self.tuning = self.tuning and phase == "connected" and not error
+        self.bars.setVisible(phase == "connected" and not error)
+        if self.tuning:
+            title, note = "Connection", verdict(state)
+            strength = (state.get("health") or {}).get("signal")
+            mode = {"music": "music mode", "telephone": "telephone mode", "call": "telephone mode"}.get(state.get("quality"))
+            hint = " · ".join(filter(None, [strength and f"{strength} signal", mode])).capitalize()
+            second = ("Reconnect", lambda: call("Reconnect"))
+            main = ("Get full quality", lambda: self._explain(True)) if state.get("blocked") else None
+            link = ("Done", lambda: self.tune(False))
+
         self.explaining = self.explaining and phase == "connected" and bool(state.get("blocked"))
         if self.explaining:
             error = "bluealsa"
@@ -456,7 +512,10 @@ class Panel(QWidget):
         for label, text in zip(self.steps, steps or ["", ""]):
             self._say(label, text)
         self._say(self.hint, hint)
-        live = phase == "connected" and not error
+        live = phase == "connected" and not error and not self.tuning
+        choices = state.get("codecs", []) if self.tuning and not error else []
+        self.codecs.setVisible(len(choices) > 1)
+        self.codecs.show_modes(choices, state.get("codec"))
         self.batteries.setVisible(bool(live and state["battery"]))
         self.batteries.show_levels(state["battery"] if live else {})
         self.modes.setVisible(bool(live and state["modes"]))
@@ -472,7 +531,15 @@ class Panel(QWidget):
             self.scene.jump()
         self.update()
 
-    explaining = False
+    explaining = tuning = False
+
+    def tune(self, on):
+        """Turn to the connection page, or back."""
+        self.tuning = on
+        self.since_measured = 0.0
+        if on:
+            self.client.call("Measure")
+        self.present(self.state)
 
     def _explain(self, on):
         self.explaining = on
@@ -560,7 +627,13 @@ class Panel(QWidget):
         self._aim()
         self.scene.step(dt)
         self.modes.glide(dt)
+        self.codecs.glide(dt)
         self.batteries.glide(dt)
+        if self.tuning:
+            self.since_measured += dt
+            if self.since_measured > 3:
+                self.since_measured = 0.0
+                self.client.call("Measure")
         self.update(self.margin, self.margin, WIDTH, WORDS + 70)  # the ripples reach past the title
 
     # -- opening and closing
@@ -597,6 +670,7 @@ class Panel(QWidget):
     def dismiss(self):
         if self.isVisible():
             self.away.stop()
+            self.tuning = False
             self._run(0.0, self.pos())
             if self.state.get("scanning"):
                 self.client.call("Scan", False)
