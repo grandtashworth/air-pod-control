@@ -57,21 +57,38 @@ def _is_music(s, address):
     return peer[0].upper() == address.upper() and peer[1] == _AVDTP
 
 
-def give_room(address, sockets=_sockets, borrow=_borrow):
-    """True once the music for this device has room to wait."""
+def find_music(address, sockets=_sockets, borrow=_borrow):
+    """A second handle on the socket carrying music to this device, or None.
+    PermissionError where the system forbids it. Close it soon: while it is open,
+    so is the channel."""
     for process, number in sockets():
         try:
-            with borrow(process, number) as s:
-                if not _is_music(s, address):
-                    continue
-                before = s.getsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF)
-                if before < ROOM:
-                    s.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, ROOM // 2)  # the kernel doubles it
-                    log.info("room for sound to wait: %d -> %d", before, s.getsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF))
-                return True
+            s = borrow(process, number)
         except PermissionError:
-            log.info("this system does not allow a larger sound buffer")
-            return False
+            raise
         except OSError:
             continue
-    return False
+        try:
+            if _is_music(s, address):
+                return s
+        except OSError:
+            pass
+        s.close()
+    return None
+
+
+def give_room(address, find=find_music):
+    """True once the music for this device has room to wait."""
+    try:
+        s = find(address)
+    except PermissionError:
+        log.info("this system does not allow a larger sound buffer")
+        return False
+    if not s:
+        return False
+    with s:
+        before = s.getsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF)
+        if before < ROOM:
+            s.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, ROOM // 2)  # the kernel doubles it
+            log.info("room for sound to wait: %d -> %d", before, s.getsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF))
+    return True

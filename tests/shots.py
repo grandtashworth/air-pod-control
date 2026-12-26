@@ -20,7 +20,7 @@ LEVELS = {"left": {"level": 86, "charging": False}, "right": {"level": 17, "char
 WORN = {"left": {"level": 95, "charging": False}, "right": {"level": 95, "charging": False},
         "case": {"level": 64, "charging": False, "old": True}}  # fmt: skip
 MODES = ["off", "transparency", "adaptive", "cancel"]
-TUNED = {"phase": "connected", "routed": True, "tuning": True, "health": {"signal": "strong", "late": 0}}
+TUNED = {"phase": "connected", "routed": True, "tuning": True, "health": {"signal": "strong", "late": 0, "gaps": 0, "full": 0, "queue": 0.1, "playing": True}}
 MIC = {"phase": "connected", "routed": True, "quality": "music",
        "mic": {"on": True, "other": "Webcam C930e Analog Stereo", "app": None}}  # fmt: skip
 SHOTS = {
@@ -44,6 +44,10 @@ SHOTS = {
                    "quality": "telephone", "blocked": True}, 3),
     "tune-telephone": ({**TUNED, "quality": "telephone", "blocked": True}, 3),
     "tune-music": ({**TUNED, "quality": "music", "codecs": ["sbc", "aac", "sbcxq"], "codec": "sbcxq"}, 3),
+    "tune-player": ({**TUNED, "quality": "music", "health": {**TUNED["health"], "gaps": 6}}, 3),
+    "tune-radio": ({**TUNED, "quality": "music", "codecs": ["sbc", "sbcxq"], "codec": "sbc",
+                    "health": {**TUNED["health"], "full": 9, "queue": 1.0}}, 3),
+    "tune-idle": ({**TUNED, "quality": "music", "health": {**TUNED["health"], "playing": False}}, 3),
     "elsewhere": ({"phase": "connected", "battery": {"both": {"level": 70, "charging": False}}}, 3),
     "ready": ({"phase": "ready"}, 2),
     "case-open": ({"phase": "ready", "case_open": True}, 2),

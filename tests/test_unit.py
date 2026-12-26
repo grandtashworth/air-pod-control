@@ -1,5 +1,6 @@
 """python3 -m unittest tests.test_unit"""
 
+import array
 import os
 import socket
 import tempfile
@@ -16,7 +17,8 @@ from airpodcontrol import aap, health, models
 from airpodcontrol.audio import Router
 from airpodcontrol.battery import Watcher
 from airpodcontrol.buffer import _borrow as borrow
-from airpodcontrol.buffer import give_room
+from airpodcontrol.buffer import find_music, give_room
+from airpodcontrol.journey import Gaps, Probe, Recent
 from airpodcontrol.link import Link
 from airpodcontrol.nearby import CaseWatch, Keys, aes, made_with, undisturbed
 from airpodcontrol.priority import waiting
@@ -235,7 +237,8 @@ class Room(unittest.TestCase):
         return s
 
     def give(self, *found):
-        return give_room("aa:bb:cc:dd:ee:ff", lambda: [(1, i) for i in range(len(found))], lambda _, i: found[i])
+        find = lambda a: find_music(a, lambda: [(1, i) for i in range(len(found))], lambda _, i: found[i])  # noqa: E731
+        return give_room("aa:bb:cc:dd:ee:ff", find)
 
     def test_only_the_music_of_these_airpods(self):
         other = self.music(8184, "11:22:33:44:55:66")
@@ -244,6 +247,7 @@ class Room(unittest.TestCase):
         ours.setsockopt.assert_called_once_with(socket.SOL_SOCKET, socket.SO_SNDBUF, 16368)
         for s in (other, control, plain):
             s.setsockopt.assert_not_called()
+            s.close.assert_called_once()
         self.assertFalse(self.give(other))
 
     def test_never_makes_it_smaller(self):
@@ -252,7 +256,7 @@ class Room(unittest.TestCase):
         ours.setsockopt.assert_not_called()
 
     def test_where_it_is_not_allowed(self):
-        self.assertFalse(give_room("AA", lambda: [(1, 2)], mock.Mock(side_effect=PermissionError)))
+        self.assertFalse(give_room("AA", mock.Mock(side_effect=PermissionError)))
 
     def test_borrows_a_real_socket(self):
         ours, theirs = socket.socketpair(socket.AF_UNIX, socket.SOCK_SEQPACKET)
@@ -264,6 +268,61 @@ class Room(unittest.TestCase):
             with copy:
                 ours.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, 5000)
                 self.assertEqual(copy.getsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF), 10000)
+
+
+class TheJourney(unittest.TestCase):
+    @staticmethod
+    def gaps(*parts, piece=333):
+        """Count gaps in (milliseconds, loudness) parts, fed in odd-sized pieces."""
+        sound = array.array("h", (v * (-1) ** i for ms, v in parts for i in range(ms * 8))).tobytes()
+        found = []
+        ear = Gaps(lambda: found.append(1))
+        for i in range(0, len(sound), piece):
+            ear.feed(sound[i : i + piece])
+        return len(found)
+
+    def test_gaps(self):
+        loud = (300, 5000)
+        self.assertEqual(self.gaps(loud, (25, 0), loud, (150, 0), loud), 2)
+        self.assertEqual(self.gaps((500, 0), loud, (500, 0)), 0)  # begins and ends
+        self.assertEqual(self.gaps(loud, (3000, 0), loud), 0)  # paused
+        self.assertEqual(self.gaps(loud, (5, 0), loud), 0)
+        self.assertEqual(self.gaps(loud, (200, 20), (100, 0), loud), 0)  # faded out first
+
+    def test_counts_only_the_last_minute(self):
+        now = [0.0]
+        recent = Recent(lambda: now[0])
+        recent.add(3)
+        now[0] = 50
+        recent.add()
+        self.assertEqual(recent.count(), 4)
+        now[0] = 70
+        self.assertEqual(recent.count(), 1)
+
+    def test_radio_and_computer(self):
+        probe = Probe("AA")
+        for part in (0.1, 1, 1, 1, 0.4, 1, 0):
+            probe.waiting(part)
+        for total in (100, 100, 104, 2):  # starts again when the output is remade
+            probe.count_late(total)
+        self.assertEqual(probe.report(), {"playing": False, "gaps": 0, "late": 4, "full": 2, "queue": 1})
+
+    def test_blames_the_right_one(self):
+        from airpodcontrol.panel import stages, verdict
+
+        good = {"signal": "strong", "late": 0, "gaps": 0, "full": 0, "queue": 0.1, "playing": True}
+        for change, word, bad in (
+            ({}, "suspect the AirPods", []),
+            ({"gaps": 5}, "already has gaps", ["Player"]),
+            ({"late": 9}, "too busy", ["Computer"]),
+            ({"full": 3}, "being lost", ["Radio"]),
+            ({"full": None, "queue": None}, "can’t be checked", []),
+            ({"playing": False}, "Play something", []),
+            ({"queue": 0.8}, "none was lost", []),
+        ):
+            state = {"quality": "music", "health": {**good, **change}}
+            self.assertIn(word, verdict(state))
+            self.assertEqual([n for n, how in stages(state) if how == "bad"], bad)
 
 
 class Priority(unittest.TestCase):

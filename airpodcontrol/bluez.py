@@ -37,7 +37,7 @@ class Bluez:
         self.bus = bus
         self.on_change = on_change
         self.on_advert = lambda device: None  # heard from just now
-        self.on_stream = lambda path: None  # sound has begun to flow to this device
+        self.on_stream = lambda path, flowing: None  # sound to this device began or ended
         self.objects = {}
         self.pairing = None  # the only device the agent will say yes to
         bus.signal_subscribe("org.bluez", _MANAGER, None, None, None, 0, self._objects_changed)
@@ -89,8 +89,8 @@ class Bluez:
             self.objects[path][interface].pop(name, None)
         if interface == DEVICE and ("ManufacturerData" in changed or "RSSI" in changed):
             self.on_advert(self.objects[path][interface])
-        if interface == TRANSPORT and changed.get("State") == "active":
-            self.on_stream(self.objects[path][interface].get("Device"))
+        if interface == TRANSPORT and "State" in changed:
+            self.on_stream(self.objects[path][interface].get("Device"), changed["State"] == "active")
         self.on_change()
 
     def adapter(self):

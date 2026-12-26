@@ -16,6 +16,7 @@ from . import BUS_NAME, INTERFACE, OBJECT_PATH, __version__, aap, health, models
 from .audio import Router
 from .bluez import ADAPTER, DEVICE, Bluez, error_name
 from .buffer import give_room
+from .journey import Probe
 from .link import Link
 from .nearby import CaseWatch, Keys, undisturbed
 from .players import Pauser
@@ -88,7 +89,7 @@ class Daemon:
         self.mode = None
         self.codecs, self.codec = [], None
         self.health = None  # only while someone is looking
-        self.late_before = None
+        self.probe = None
         self.mic = None  # what the window shows about it
         self.mic_tried = False  # once per connection; after that it is up to the person
         self.last = None
@@ -443,16 +444,18 @@ class Daemon:
         self.last = self.target or self.connected
         self.calls = []
         raise_sound(self.bluez.bus)
-        self._streaming(self.last)
+        self._streaming(self.last, True)
         GLib.timeout_add_seconds(JUDGE_SECONDS, self._judge, self.last)
         self.step = self.target = None
         self.changed()
 
-    def _streaming(self, path):
+    def _streaming(self, path, flowing):
         """The sound server opens a new channel each time sound starts, and sets
         its size a moment after that."""
+        if self.probe:
+            self.probe.let_go()
         device = self.bluez.devices().get(path)
-        if not device or path not in (self.connected, self.target, self.last):
+        if not flowing or not device or path not in (self.connected, self.target, self.last):
             return
         for wait in (150, 1000):
             GLib.timeout_add(wait, lambda: give_room(device["Address"]) and False)
@@ -516,7 +519,10 @@ class Daemon:
         self.pauser.forget()
         self.blocked = False
         self.battery, self.mode = {}, None
-        self.codecs, self.codec, self.health, self.late_before = [], None, None, None
+        self.codecs, self.codec, self.health = [], None, None
+        if self.probe:
+            self.probe.stop()
+            self.probe = None
         self.router.watch(False)
         if self.link:
             self.link.close()
@@ -627,14 +633,14 @@ class Daemon:
         if not device:
             return
         strength = health.signal(path.rsplit("/", 1)[0], device["Address"])
+        self.probe = self.probe or Probe(device["Address"])
+        self.probe.look(self.router.sink(device["Address"]))
 
         def counted(late):
-            if path != self.connected:
+            if path != self.connected or not self.probe:
                 return
-            if self.late_before is None or (late or 0) < self.late_before:
-                self.late_before = late
-            fresh = late - self.late_before if late is not None else 0
-            self.health = {"signal": strength, "late": fresh}
+            self.probe.count_late(late)
+            self.health = {"signal": strength, **self.probe.report()}
             self._judge(path)
             self.changed()
 
@@ -754,6 +760,8 @@ def main():
     for number in (signal.SIGINT, signal.SIGTERM):
         GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, number, loop.quit)
     loop.run()
+    if daemon.probe:
+        daemon.probe.stop()
     daemon.case.watch([])
     daemon.scan(False)
     if daemon.link:

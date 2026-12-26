@@ -61,24 +61,47 @@ def user_of_mic(state):
     return name if len(name) <= 20 else name[:19] + "…"
 
 
+def stages(state):
+    """Each step on the way to the AirPods: (name, "good", "bad" or "unknown")."""
+    h = state.get("health") or {}
+    if not h.get("playing"):
+        return [(name, "unknown") for name in ("Player", "Computer", "Radio", "AirPods")]
+    # One sudden silence can be in the music itself.
+    radio = "bad" if h["full"] or h["signal"] == "weak" else "good" if h["signal"] or h["full"] is not None else "unknown"
+    return [
+        ("Player", "bad" if h["gaps"] > 1 else "good"),
+        ("Computer", "bad" if h["late"] > 2 else "good"),
+        ("Radio", radio),
+        ("AirPods", "unknown"),  # they do not say what they receive
+    ]
+
+
 def verdict(state):
-    """What is wrong with the connection, or that nothing is."""
-    health = state.get("health")
+    """Which step is losing sound, or that none we can see is."""
+    h = state.get("health")
     if state.get("quality") == "telephone":
         return "The sound is in telephone mode: mono, and any small loss is heard as a crackle."
     if state.get("quality") == "call":
         return f"{user_of_mic(state)} is using the microphone, so music is thinner until it stops."
-    if not health:
+    if not h:
         return "Measuring…"
-    if health["signal"] == "weak":
-        return "The signal is weak. Move closer, or away from other wireless devices."
-    if health["late"] > 2:
+    if h["late"] > 2:
         return "This computer is too busy to keep the sound going. Close something heavy."
-    if health["signal"] == "fair":
+    if h["gaps"] > 1:
+        return "The sound already has gaps when it arrives. Check the website, network or player."
+    if h["full"]:
+        return "The radio can’t keep up, so sound is being lost. Move closer to the computer."
+    if h["signal"] == "weak":
+        return "The signal is weak. Move closer, or away from other wireless devices."
+    if not h["playing"]:
+        return "Play something, and I’ll follow it from the player to the radio."
+    if h["queue"] is not None and h["queue"] > 0.5:
+        return "The radio is busy and sound has to wait, but none was lost in the last minute."
+    if h["signal"] == "fair":
         return "The signal is fair. If the sound breaks up, move closer or choose Steady."
-    if not health["signal"]:
-        return "This computer is keeping up. The Bluetooth adapter doesn’t report its signal."
-    return "All good: a strong signal, and this computer is keeping up."
+    if h["full"] is None:
+        return "Sound arrives whole and this computer keeps up. The radio can’t be checked here."
+    return "All good as far as the radio. If you still hear breaks, suspect the AirPods."
 
 
 def is_dark():
@@ -356,6 +379,49 @@ def percent(part):
     return "–" if part["level"] is None else f"{part['level']}%"
 
 
+class Journey(QWidget):
+    """The steps from player to AirPods as dots on a line."""
+
+    def __init__(self, panel):
+        super().__init__(panel)
+        self.panel, self.steps = panel, []
+        self.setFixedHeight(44)
+
+    def show_steps(self, steps, signal=None):
+        self.steps = steps
+        words = {"good": "good", "bad": "losing sound", "unknown": "not known"}
+        self.setAccessibleName(", ".join(f"{name}: {words[how]}" for name, how in steps))
+        strength = f"Bluetooth signal: {signal}. " if signal else ""
+        self.setToolTip(strength + "AirPods don’t report what they receive." if steps else "")
+        self.update()
+
+    def paintEvent(self, event):
+        if not self.steps:
+            return
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        theme, cell, y = self.panel.theme, self.width() / len(self.steps), 13.0
+        p.setPen(QPen(theme.fill, 3))
+        p.drawLine(QPointF(cell / 2, y), QPointF(self.width() - cell / 2, y))
+        for i, (name, how) in enumerate(self.steps):
+            at = QPointF(cell * (i + 0.5), y)
+            p.setPen(Qt.PenStyle.NoPen)
+            if how == "unknown":
+                p.setBrush(theme.solid[1])
+                p.setPen(QPen(theme.soft, 1.6))
+                p.drawEllipse(at, 5, 5)
+            else:
+                p.setBrush(AMBER if how == "bad" else GREEN)
+                p.drawEllipse(at, 9 if how == "bad" else 6, 9 if how == "bad" else 6)
+            if how == "bad":  # not by colour alone
+                p.setPen(QColor("white"))
+                p.setFont(font(13, QFont.Weight.Bold))
+                p.drawText(QRectF(at.x() - 9, at.y() - 9, 18, 18), Qt.AlignmentFlag.AlignCenter, "!")
+            p.setPen(theme.text if how == "bad" else theme.soft)
+            p.setFont(font(12, QFont.Weight.DemiBold if how == "bad" else QFont.Weight.Medium))
+            p.drawText(QRectF(cell * i, 25, cell, 18), Qt.AlignmentFlag.AlignCenter, name)
+
+
 class Batteries(QWidget):
     NAMES = {"left": "Left", "right": "Right", "case": "Case", "both": "Battery"}
 
@@ -462,6 +528,7 @@ class Panel(QWidget):
         self.steps = [self._label(14), self._label(14)]
         self.hint = self._label(12)
         self.batteries = Batteries(self)
+        self.journey = Journey(self)
         self.codecs = Modes(self, "Sound mode", CODEC_NAMES, CODEC_TIPS)
         self.codecs.picked.connect(lambda c: self.client.call("SetCodec", c))
         self.mics = Modes(self, "Microphone", {"airpods": "AirPods", "other": "Other"}, {"airpods": "Your AirPods", "other": "Another microphone"})
@@ -484,6 +551,7 @@ class Panel(QWidget):
             words.addWidget(s)
         words.addWidget(self.hint)
         words.addWidget(self.batteries)
+        words.addWidget(self.journey)
         words.addWidget(self.modes)
         words.addWidget(self.codecs)
         words.addWidget(self.meter)
@@ -595,8 +663,8 @@ class Panel(QWidget):
             mode = {"music": "music mode", "telephone": "telephone mode", "call": "telephone mode"}.get(state.get("quality"))
             hint = " · ".join(filter(None, [strength and f"{strength} signal", mode])).capitalize()
             second = ("Reconnect", lambda: call("Reconnect"))
-            main = ("Get full quality", lambda: self._explain(True)) if state.get("blocked") else None
-            link = ("Done", lambda: self.tune(False))
+            done = ("Done", lambda: self.tune(False))
+            main, link = (("Get full quality", lambda: self._explain(True)), done) if state.get("blocked") else (done, None)
 
         mic = state.get("mic")
         self.on_mic = self.on_mic and phase == "connected" and not error and bool(mic)
@@ -639,10 +707,13 @@ class Panel(QWidget):
         self._say(self.note, note)
         for label, text in zip(self.steps, steps or ["", ""]):
             self._say(label, text)
-        self._say(self.hint, hint)
+        follow = self.tuning and not error and state.get("quality") not in ("telephone", "call")
+        self._say(self.hint, "" if follow else hint)  # no room for both
         live = phase == "connected" and not error and not self.tuning and not self.on_mic
         choices = state.get("codecs", []) if self.tuning and not error else []
         self.codecs.setVisible(len(choices) > 1)
+        self.journey.setVisible(bool(follow))
+        self.journey.show_steps(stages(state) if follow else [], (state.get("health") or {}).get("signal"))
         self.codecs.show_modes(choices, state.get("codec"))
         self.meter.setVisible(self.on_mic and self.testing)
         self.mics.setVisible(self.on_mic)

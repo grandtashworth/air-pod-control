@@ -19,8 +19,9 @@ test and release it.
 - `Panel.closeEvent` refuses to close, so quit with `app.exit(0)`, not `quit()`.
 - Look at a change: `python3 tests/shots.py /tmp/shots`, then read `sheet-light.png`.
 - After changing the artwork run `packaging/icon.py` and `tests/demo.py`.
-- `health.py` reads signal strength and late sound. It cannot see packets lost in the
-  air, so never write that nothing is being lost.
+- `journey.py` and `health.py` say which step loses sound: player, computer or radio.
+  Never write that nothing is being lost: AirPods do not report what they receive.
+  A borrowed socket keeps the channel open, so hold it for two seconds at most.
 - Classic Bluetooth carries music or a microphone, not both. WirePlumber 0.5 changes
   mode when a program opens `bluez_input.*`; making that the default input is enough.
   Outputs and inputs vanish for a moment during the change: that is not a disconnect.

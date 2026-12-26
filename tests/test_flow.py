@@ -5,8 +5,10 @@ Run it through tests/flow.sh, which makes a private bus and sound server.
 
 import json
 import os
+import random
 import subprocess
 import sys
+import threading
 import time
 import unittest
 from pathlib import Path
@@ -111,6 +113,26 @@ class Flow(unittest.TestCase):
         self.until("speakers picked by hand", lambda: not self.state["routed"])
         self.call("SetRouting", "(b)", True)
         self.until("AirPods again", lambda: self.state["routed"])
+
+        # A player whose sound stops dead three times.
+        noise = random.Random(1).randbytes(48000)
+        web = subprocess.Popen(["pacat", "--playback", "--format=s16le", "--rate=48000", "--channels=1"], stdin=subprocess.PIPE)
+        self.addCleanup(web.wait)
+        self.addCleanup(web.terminate)
+        feed = threading.Thread(target=lambda: [web.stdin.write(noise * 3 + bytes(9600)) for _ in range(6)] and web.stdin.close(), daemon=True)
+        self.call("Measure")
+        feed.start()
+        asked = [time.time()]
+
+        def sees_gaps():
+            if time.time() - asked[0] > 1.5:
+                asked[0] = time.time()
+                self.call("Measure")
+            health = self.state["health"]
+            return health and health["playing"] and health["gaps"] >= 2
+
+        self.until("finds gaps that were there before Bluetooth", sees_gaps, 15)
+        self.assertEqual(self.state["health"]["full"] or 0, 0)
 
         mic = lambda: pactl("get-default-source")  # noqa: E731
         self.until("the microphone follows too", lambda: self.state["mic"] and self.state["mic"]["on"] and mic() == MIC, 12)

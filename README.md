@@ -21,6 +21,8 @@ picture, and this computer's sound plays through your AirPods.
   cancellation, transparency or adaptive on the models that have them.
 - **Warns you in time.** The icon shows a battery at 20%, red at 10%, with one
   notification for each.
+- **Finds where sound gets lost.** The connection page follows it from the player,
+  through the computer, to the radio, and says which one is dropping it.
 - **Tells you why it crackles.** Weak signal, busy computer or wrong sound mode
   all sound alike. It knows which, and offers the fix.
 
@@ -86,6 +88,20 @@ If the page says something else is to blame:
 | The signal is weak or fair | Move closer, or choose **Steady** |
 | This computer is too busy | Close something heavy |
 | All good, but it still breaks up | **Reconnect**, then **Steady** |
+
+### It breaks up, and you want to know why
+
+Play something and open **Connection**. It checks the last minute at every step:
+
+| | A warning here means |
+|---|---|
+| **Player** | Sound already had gaps when it arrived: the website, network or player |
+| **Computer** | The computer was too busy to handle it in time |
+| **Radio** | More was waiting to be sent than fits, so some was thrown away |
+| **AirPods** | Never shown. They don't report what they receive, so suspect them only when the rest is green |
+
+The sound is examined in memory while that page is open, and never stored or sent.
+On Ubuntu the radio step can only show signal strength.
 
 ### Short gaps, every few seconds
 
