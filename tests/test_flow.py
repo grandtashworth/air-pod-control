@@ -9,11 +9,13 @@ import subprocess
 import sys
 import time
 import unittest
+from pathlib import Path
 
 from gi.repository import Gio, GLib
 
 from airpodcontrol import BUS_NAME, INTERFACE, OBJECT_PATH
-from tests.fake_bluez import ADAPTER, HCI, MIC, PODS, SINK, FakeBluez
+from airpodcontrol.nearby import Keys
+from tests.fake_bluez import ADAPTER, ADDRESS, HCI, MIC, PODS, SINK, FakeBluez
 
 assert os.environ.get("AIR_POD_TEST_BUS"), "run tests/flow.sh"
 
@@ -25,6 +27,9 @@ def pactl(*args):
 class Flow(unittest.TestCase):
     def setUp(self):
         self.bluez = FakeBluez()
+        # As if they had given it when they were connected before.
+        key = bytes.fromhex("ec0234a357c8ad05341010a60a397d9b")
+        Keys(Path.home() / ".local/state/air-pod-control").put(ADDRESS, key)
         self.daemon = subprocess.Popen([sys.executable, "-m", "airpodcontrol", "--daemon"])
         self.addCleanup(self.daemon.wait)
         self.addCleanup(self.daemon.terminate)
@@ -138,6 +143,32 @@ class Flow(unittest.TestCase):
             time.sleep(0.005)
         self.assertNotIn("Connect", self.bluez.log[log:])  # and is left alone
         self.assertEqual(self.default(), "speakers")
+
+        self.until("listens for the case", lambda: "StartDiscovery" in self.bluez.log[log:])
+        case = lambda lid: {0x4C: bytes.fromhex(f"07190127201588fa{lid}0000") + bytes(16)}  # noqa: E731
+        self.bluez.add("/org/bluez/hci0/dev_EE", Address="70:81:94:0D:FB:AB", RSSI=-40, ManufacturerData=case("31"))
+        ours = "/org/bluez/hci0/dev_FF"
+        self.bluez.add(ours, Address="70:81:94:0D:FB:AA", RSSI=-60, ManufacturerData=case("39"))
+        self.until("rests in between", lambda: self.bluez.log[-1] == "StopDiscovery")
+        self.assertFalse(self.state["case_open"])  # a stranger's is open, ours is shut
+        self.bluez.change(ours, ManufacturerData=case("31"))
+        self.until("notices our case opening", lambda: self.state["case_open"])
+        self.bluez.change(ours, ManufacturerData=case("39"))
+        self.until("and closing", lambda: not self.state["case_open"])
+        midi = "/org/bluez/hci0/dev_11"
+        self.bluez.add(midi, Address="11:00:00:00:00:01", Name="MIDI keys", Connected=True)
+        self.bluez.change(ours, ManufacturerData=case("31"))
+        log, end = len(self.bluez.log), time.time() + 6
+        while time.time() < end:
+            GLib.MainContext.default().iteration(False)
+            time.sleep(0.005)
+        self.assertNotIn("StartDiscovery", self.bluez.log[log:])
+        self.assertFalse(self.state["case_open"])
+        self.bluez.change(midi, Connected=False)
+        self.until("silent while a MIDI keyboard is connected, then listens again", lambda: "StartDiscovery" in self.bluez.log[log:])
+        self.call("SetNoticing", "(b)", False)
+        self.until("can be turned off", lambda: not self.state["noticing"] and self.bluez.log[-1] == "StopDiscovery")
+        self.call("SetNoticing", "(b)", True)
 
         self.bluez.fail["Connect"] = ("org.bluez.Error.Failed", "br-connection-page-timeout")
         self.call("Connect", "(s)", PODS)

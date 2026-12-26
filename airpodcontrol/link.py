@@ -107,7 +107,9 @@ class Link:
         if message and message[0] == "places":
             message = "places", dict(zip(self._order, message[1]))
         if message:
-            self._told = self._told or message[0] == "battery"
+            if message[0] == "battery" and not self._told:
+                self._told = True
+                self.send(aap.ASK_KEYS)
             self.on_message(*message)
         return True
 

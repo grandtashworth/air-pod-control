@@ -34,7 +34,7 @@ def variant(value):
         return GLib.Variant("n", value)
     if isinstance(value, list):
         return GLib.Variant("as", value)
-    if isinstance(value, dict):
+    if isinstance(value, dict):  # manufacturer data
         return GLib.Variant("a{qv}", {k: GLib.Variant("ay", v) for k, v in value.items()})
     return GLib.Variant("s", value)
 

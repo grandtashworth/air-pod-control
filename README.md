@@ -15,6 +15,8 @@ picture, and this computer's sound plays through your AirPods.
   microphone again when they leave. Test it with a live meter.
 - **Pauses when you take one out**, and carries on when you put it back. The icon
   shows which one is out. Turn pausing off in the icon's menu if you share them.
+- **Notices your case opening.** The icon becomes a case with its lid lifting; click
+  it to connect. It knows your case from other people's.
 - **Battery and noise control.** Left, right and case levels, and noise
   cancellation, transparency or adaptive on the models that have them.
 - **Warns you in time.** The icon shows a battery at 20%, red at 10%, with one
@@ -143,6 +145,13 @@ Then [tell us about it](https://github.com/grandtashworth/air-pod-control/issues
 
 Nothing runs as root and nothing goes over the network. On X11 the window blurs
 a picture of what is behind it, which is kept in memory only while it is open.
+
+To know your case from a neighbour's, it listens for a second or two every few
+seconds while the AirPods are not connected, and recognises them by a key they give
+to computers they are connected to. The key stays in
+`~/.local/state/air-pod-control/keys.json`, which only you can read. Listening stops
+while any other Bluetooth device is connected, unless it is a mouse, keyboard or
+tablet. Turn it off with **Notice when my case opens** in the icon's menu.
 
 ## Develop
 

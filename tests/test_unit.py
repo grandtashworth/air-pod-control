@@ -2,8 +2,10 @@
 
 import os
 import socket
+import tempfile
 import time
 import unittest
+from pathlib import Path
 from unittest import mock
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -14,6 +16,7 @@ from airpodcontrol import aap, health, models
 from airpodcontrol.audio import Router
 from airpodcontrol.battery import Watcher
 from airpodcontrol.link import Link
+from airpodcontrol.nearby import CaseWatch, Keys, aes, made_with, undisturbed
 
 
 class Protocol(unittest.TestCase):
@@ -147,6 +150,76 @@ class LowBattery(unittest.TestCase):
         self.assertEqual(Watcher().look({"case": {"level": 7, "charging": False, "old": False}})[1], "The case is at 7%")
         self.assertEqual(Watcher().look({"both": {"level": 20, "charging": False}})[1], "AirPods are at 20%")
         self.assertEqual(Watcher().look({}), (None, None))
+
+
+class TheCase(unittest.TestCase):
+    # The example in the Bluetooth specification.
+    KEY = bytes.fromhex("ec0234a357c8ad05341010a60a397d9b")
+    OURS, THEIRS = "70:81:94:0D:FB:AA", "70:81:94:0D:FB:AB"
+
+    @staticmethod
+    def advert(status, lid, address=OURS, model="2720"):
+        data = bytes.fromhex(f"071901{model}{status:02x}88fa{lid:02x}0000") + bytes(16)
+        return {"Address": address, "RSSI": -60, "ManufacturerData": {models.APPLE: data}}
+
+    def test_cipher(self):
+        key, plain = bytes(range(16)), bytes.fromhex("00112233445566778899aabbccddeeff")
+        self.assertEqual(aes(key, plain).hex(), "69c4e0d86a7b0430d8cdb78070b4c55a")  # FIPS 197
+        self.assertTrue(made_with(self.KEY, self.OURS))
+        self.assertFalse(made_with(self.KEY, self.THEIRS))
+        self.assertFalse(made_with(self.KEY, "F0" + self.OURS[2:]))
+
+    def test_lid(self):
+        # Status and lid as a real AirPods Pro 3 case sent them.
+        for status, lid, is_open in (
+            (0x14, 0x38, False), (0x15, 0x31, True), (0x75, 0x31, True), (0x75, 0x39, False),
+            (0x71, 0x32, False), (0x0B, 0x11, False), (0x53, 0x31, False),
+        ):  # fmt: skip
+            self.assertIs(models.lid_open(self.advert(status, lid)), is_open, (hex(status), hex(lid)))
+        self.assertIsNone(models.lid_open(self.advert(0x14, 0x31, model="1a20")))  # not AirPods
+        self.assertIsNone(models.lid_open({}))
+
+    def test_only_our_own(self):
+        watch = CaseWatch(mock.Mock(adapter=lambda: ("/hci0", {})), mock.Mock())
+        watch.heard(self.advert(0x15, 0x31))
+        self.assertFalse(watch.open)  # not asked to
+        watch.watch([self.KEY])
+        watch.heard(self.advert(0x15, 0x31, self.THEIRS))
+        self.assertFalse(watch.open)
+        watch.heard(self.advert(0x15, 0x31))
+        self.assertTrue(watch.open)
+        watch.heard(self.advert(0x15, 0x39))
+        self.assertFalse(watch.open)
+        watch.heard(self.advert(0x15, 0x31))
+        watch.watch([])
+        self.assertFalse(watch.open or watch.listening)
+        self.assertEqual(watch.bluez.call.call_args[0][2], "StopDiscovery")
+
+    def test_keeps_out_of_the_way(self):
+        mouse, midi = {"Connected": True, "Icon": "input-mouse"}, {"Connected": True}
+        self.assertTrue(undisturbed({}))
+        self.assertTrue(undisturbed({"a": mouse, "b": {**midi, "Connected": False}}))
+        self.assertFalse(undisturbed({"a": mouse, "b": midi}))
+        self.assertFalse(undisturbed({"a": {"Connected": True, "Icon": "audio-headset"}}))
+
+    def test_key_from_the_airpods(self):
+        other = "04001000" + "11" * 16
+        packet = bytes.fromhex("04000400310002" + "01001000" + self.KEY[::-1].hex() + other)
+        self.assertEqual(aap.parse(packet), ("key", self.KEY))
+        for cut in range(7, 26):
+            self.assertIsNone(aap.parse(packet[:cut]))
+        self.assertIsNone(aap.parse(bytes.fromhex("04000400310001" + other)))
+
+    def test_key_is_kept_private(self):
+        with tempfile.TemporaryDirectory() as home:
+            folder = Path(home) / "new"
+            Keys(folder).put(self.OURS, self.KEY)
+            self.assertEqual((folder / "keys.json").stat().st_mode & 0o777, 0o600)
+            self.assertEqual(Keys(folder).get(self.OURS), self.KEY)
+            Keys(folder).drop(self.OURS)
+            self.assertIsNone(Keys(folder).get(self.OURS))
+            (folder / "keys.json").write_text("[1")
+            self.assertIsNone(Keys(folder).get(self.OURS))
 
 
 class CallingBack(unittest.TestCase):

@@ -566,6 +566,8 @@ class Panel(QWidget):
             second = ("Cancel", lambda: call("Disconnect"))
         elif phase == "ready":
             title, note = name, "Open the lid, or put them in, then connect."
+            if state.get("case_open"):
+                note = "Your case is open. Ready when you are."
             main = ("Connect", lambda: call("Connect", path))
             link = ("Set up different AirPods", lambda: call("Scan", True))
         else:

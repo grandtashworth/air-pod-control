@@ -11,13 +11,17 @@ FEATURES = bytes.fromhex("040004004d00ff00000000000000")
 # AirPods Pro 3 leave battery levels out if any of these bits is clear.
 NOTIFY = bytes.fromhex("040004000f00ffffffff")
 
+ASK_KEYS = bytes.fromhex("0400040030000500")
+
 READY = bytes.fromhex("01000400")  # how their answer to the handshake starts
 
 _HEADER = bytes.fromhex("04000400")
 _BATTERY = _HEADER + b"\x04\x00"
 _CONTROL = _HEADER + b"\x09\x00"
 _PLACES = _HEADER + b"\x06\x00"
+_KEYS = _HEADER + b"\x31\x00"
 _LISTENING_MODE = 0x0D
+_IDENTITY = 0x01
 
 _PARTS = {0x04: "left", 0x02: "right", 0x08: "case"}
 _CHARGING, _DISCONNECTED = 0x01, 0x04
@@ -41,9 +45,27 @@ def order(packet):
     return sides if len(sides) == 2 else None
 
 
+def _identity(packet):
+    """The key their changing addresses are made with. Sent last byte first."""
+    at = 7
+    for _ in range(packet[6]):
+        kind, size = packet[at], packet[at + 2]
+        key = packet[at + 4 : at + 4 + size]
+        if kind == _IDENTITY and len(key) == 16:
+            return key[::-1]
+        at += 4 + size
+    return None
+
+
 def parse(packet):
     """Return ("battery", {...}), ("mode", name), ("places", [one for each AirPod]),
-    or None for anything else."""
+    ("key", bytes), or None for anything else."""
+    if packet.startswith(_KEYS) and len(packet) > 6:
+        try:
+            key = _identity(packet)
+        except IndexError:
+            key = None
+        return ("key", key) if key else None
     if packet.startswith(_BATTERY) and len(packet) > 6:
         found = {}
         for i in range(packet[6]):

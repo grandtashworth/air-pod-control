@@ -59,6 +59,17 @@ def modes_for(device):
     return modes
 
 
+def lid_open(device):
+    """True for an open case with both AirPods in it, False if they say anything
+    else, None if this is not from AirPods that have been set up."""
+    advert = parse_advert(device)
+    if not advert or advert["pairing"]:
+        return None
+    data = bytes(device["ManufacturerData"][APPLE])
+    both_in, shut = data[5] & 0x04, data[8] & 0x08
+    return bool(both_in and not shut)
+
+
 def parse_advert(device):
     """What an open AirPods case nearby says about itself, or None."""
     data = bytes(device.get("ManufacturerData", {}).get(APPLE, b""))

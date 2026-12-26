@@ -35,6 +35,7 @@ class Bluez:
     def __init__(self, bus, on_change):
         self.bus = bus
         self.on_change = on_change
+        self.on_advert = lambda device: None  # heard from just now
         self.objects = {}
         self.pairing = None  # the only device the agent will say yes to
         bus.signal_subscribe("org.bluez", _MANAGER, None, None, None, 0, self._objects_changed)
@@ -67,6 +68,8 @@ class Bluez:
         if signal == "InterfacesAdded":
             path, interfaces = params.unpack()
             self.objects.setdefault(path, {}).update(interfaces)
+            if DEVICE in interfaces:
+                self.on_advert(interfaces[DEVICE])
         elif signal == "InterfacesRemoved":
             path, interfaces = params.unpack()
             for name in interfaces:
@@ -82,6 +85,8 @@ class Bluez:
         self.objects[path][interface].update(changed)
         for name in gone:
             self.objects[path][interface].pop(name, None)
+        if interface == DEVICE and ("ManufacturerData" in changed or "RSSI" in changed):
+            self.on_advert(self.objects[path][interface])
         self.on_change()
 
     def adapter(self):

@@ -525,3 +525,47 @@ def tray_icon(connected, size=64, badge=None, left="ear", right="ear"):
         p.drawEllipse(QPointF(53, 53), 8, 8)
     p.end()
     return QPixmap.fromImage(image)
+
+
+def tray_case(lid, size=64):
+    """The case with its lid open from 0 to 1 and both buds looking out."""
+    image = QImage(size, size, QImage.Format.Format_ARGB32_Premultiplied)
+    image.fill(0)
+    p = QPainter(image)
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    p.scale(size / 64, size / 64)
+    edge = QPen(rgba(20, 24, 34, 0.55), 3.4, join=Qt.PenJoinStyle.RoundJoin)
+
+    def piece(path, top, bottom, light="#ffffff", dark="#dfe3ea"):
+        p.setPen(edge)
+        p.drawPath(path)
+        p.fillPath(path, _linear(top, bottom, (0, light), (1, dark)))
+
+    def slab(top, bottom, above, below):
+        path = QPainterPath(QPointF(7, top + above))
+        path.quadTo(7, top, 7 + above, top)
+        path.lineTo(57 - above, top)
+        path.quadTo(57, top, 57, top + above)
+        path.lineTo(57, bottom - below)
+        path.quadTo(57, bottom, 57 - below, bottom)
+        path.lineTo(7 + below, bottom)
+        path.quadTo(7, bottom, 7, bottom - below)
+        path.closeSubpath()
+        return path
+
+    # The lid tips back on its hinge, so it rises and looks shallower.
+    piece(slab(16 - 12 * lid, 32 - 17 * lid, 11 - 4 * lid, 2), 4, 32, "#f4f6fa", "#c9ced8")
+    if lid > 0.05:
+        p.save()
+        p.setClipRect(QRectF(0, 0, 64, 34))
+        for side in (-1, 1):
+            head = QPainterPath()
+            head.addEllipse(QPointF(32 + side * 11, 34 - 7 * lid), 8, 8)
+            piece(head, 18, 36)
+        p.restore()
+    piece(slab(32, 60, 3, 13), 32, 60)
+    p.setPen(Qt.PenStyle.NoPen)
+    p.setBrush(GREEN)
+    p.drawEllipse(QPointF(32, 43), 3.6, 3.6)
+    p.end()
+    return QPixmap.fromImage(image)

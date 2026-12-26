@@ -46,6 +46,7 @@ SHOTS = {
     "tune-music": ({**TUNED, "quality": "music", "codecs": ["sbc", "aac", "sbcxq"], "codec": "sbcxq"}, 3),
     "elsewhere": ({"phase": "connected", "battery": {"both": {"level": 70, "charging": False}}}, 3),
     "ready": ({"phase": "ready"}, 2),
+    "case-open": ({"phase": "ready", "case_open": True}, 2),
     "off": ({"phase": "off", "device": None}, 1),
     "bluealsa": ({"phase": "connected", "error": "bluealsa"}, 2),
     "unreachable": ({"phase": "ready", "error": "unreachable"}, 2),

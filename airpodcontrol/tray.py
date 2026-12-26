@@ -10,7 +10,7 @@ from PyQt6.QtGui import QCursor, QGuiApplication, QIcon
 from PyQt6.QtWidgets import QApplication, QMenu, QMessageBox, QSystemTrayIcon
 
 from . import INTERFACE, OBJECT_PATH, TRAY_NAME
-from .art import tray_icon
+from .art import tray_case, tray_icon
 from .battery import Watcher
 from .client import STARTING, Client
 from .panel import Panel, percent, whereabouts
@@ -27,16 +27,24 @@ def wants_stillness():
     return not Gio.Settings.new(name).get_boolean("enable-animations")
 
 
+LID_FRAMES = 12
+
+
 class Tray:
     def __init__(self, app):
         self.state = dict(STARTING)
         self.spot = None  # where the icon was last clicked
         self.icons = {}
+        self.lid = 0  # how far the case in the icon has opened, of LID_FRAMES
+        self.lifting = QTimer()
+        self.lifting.setInterval(45)
+        self.lifting.timeout.connect(self.lift)
+        self.still = wants_stillness()
         self.watcher = Watcher()
         self.icon = QSystemTrayIcon(self.look_of(False))
         self.icon.messageClicked.connect(self.show)
         self.client = Client(self.changed)
-        self.panel = Panel(self.client, wants_stillness())
+        self.panel = Panel(self.client, self.still)
         menu = QMenu()
         self.open_item = menu.addAction("Open", self.show)
         self.link_item = menu.addAction("Connect", self.toggle)
@@ -45,6 +53,9 @@ class Tray:
         self.pause_item = menu.addAction("Pause when I take one out")
         self.pause_item.setCheckable(True)
         self.pause_item.triggered.connect(lambda on: self.client.call("SetPausing", on))
+        self.case_item = menu.addAction("Notice when my case opens")
+        self.case_item.setCheckable(True)
+        self.case_item.triggered.connect(lambda on: self.client.call("SetNoticing", on))
         self.new_item = menu.addAction("Set up other AirPods", self.set_up)
         menu.addSeparator()
         # Not quit(): that asks open windows first, and the panel only hides.
@@ -64,6 +75,20 @@ class Tray:
             for size in (22, 24, 32, 48, 64):
                 self.icons[look].addPixmap(tray_icon(connected, size, *look[1:]))
         return self.icons[look]
+
+    def case_at(self, frame):
+        if ("case", frame) not in self.icons:
+            icon = self.icons["case", frame] = QIcon()
+            part = frame / LID_FRAMES
+            for size in (22, 24, 32, 48, 64):
+                icon.addPixmap(tray_case(1 - (1 - part) ** 3, size))
+        return self.icons["case", frame]
+
+    def lift(self):
+        self.lid = min(LID_FRAMES, self.lid + 1)
+        self.icon.setIcon(self.case_at(self.lid))
+        if self.lid == LID_FRAMES:
+            self.lifting.stop()
 
     def anchor(self):
         box = self.icon.geometry()
@@ -89,6 +114,8 @@ class Tray:
                     self.panel.dismiss()
             else:
                 self.show()
+                if self.state.get("case_open"):
+                    self.client.call("Connect", self.state["device"]["path"])
 
     def show(self):
         self.panel.reveal(self.anchor())
@@ -125,13 +152,20 @@ class Tray:
         live = phase == "connected"
         badge, message = self.watcher.look(state["battery"]) if live else (None, None)
         icon = self.look_of(live, badge, state["places"] if live else None)
-        self.icon.setIcon(icon)
+        if not state.get("case_open"):
+            self.lifting.stop()
+            self.icon.setIcon(icon)
+        elif not before.get("case_open"):
+            self.lid = LID_FRAMES - 1 if self.still else -1
+            self.lift()
+            self.lifting.start()
         if message:
             self.icon.showMessage(message, "Time for a charge.", icon, 8000)
         self.icon.setToolTip(self.summary())
         self.link_item.setText("Disconnect" if phase in ("connected", "connecting") else "Connect")
         self.link_item.setEnabled(phase in ("connected", "connecting", "ready"))
         self.pause_item.setChecked(state.get("pausing", True))
+        self.case_item.setChecked(state.get("noticing", True))
         self.tune_item.setEnabled(live)
         self.mic_item.setEnabled(live and bool(state["mic"]))
         self.new_item.setEnabled(phase in ("ready", "setup", "connected"))
@@ -144,6 +178,8 @@ class Tray:
             self.panel.reveal(self.anchor(), peek=True)
 
     def summary(self):
+        if self.state.get("case_open"):
+            return "Your AirPods case is open. Click to connect."
         if self.state["phase"] != "connected":
             return "Air Pod Control"
         names = {"left": "L", "right": "R", "case": "Case", "both": "Battery"}

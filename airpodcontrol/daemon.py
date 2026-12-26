@@ -16,6 +16,7 @@ from . import BUS_NAME, INTERFACE, OBJECT_PATH, __version__, aap, health, models
 from .audio import Router
 from .bluez import ADAPTER, DEVICE, Bluez, error_name
 from .link import Link
+from .nearby import CaseWatch, Keys, undisturbed
 from .players import Pauser
 
 log = logging.getLogger(__name__)
@@ -35,6 +36,7 @@ XML = f"""<node><interface name="{INTERFACE}">
 <method name="SetCodec"><arg type="s" name="codec" direction="in"/></method>
 <method name="Reconnect"/>
 <method name="SetPausing"><arg type="b" name="on" direction="in"/></method>
+<method name="SetNoticing"><arg type="b" name="on" direction="in"/></method>
 <signal name="StateChanged"><arg type="s"/></signal>
 </interface></node>"""
 
@@ -105,6 +107,10 @@ class Daemon:
             "org.freedesktop.DBus", "org.freedesktop.DBus", "NameOwnerChanged", None, None, 0, self._owner_changed
         )
         self.bluez = Bluez(system_bus, self.changed)
+        self.noticing = self.router.wants("noticing")
+        self.keys = Keys(self.router.folder)
+        self.case = CaseWatch(self.bluez, self.changed)
+        self.bluez.on_advert = self.case.heard
 
     # -- what to show
 
@@ -115,6 +121,7 @@ class Daemon:
     def _update(self):
         self.due = 0
         self._follow_connection()
+        self.case.watch(self._keys_to_watch())
         state = json.dumps(self.state(), sort_keys=True)
         if state != self.said:
             self.said = state
@@ -168,8 +175,21 @@ class Daemon:
             "codec": self.codec if live else None,
             "health": self.health if live else None,
             "pausing": self.pausing,
+            "noticing": self.noticing,
+            "case_open": phase == "ready" and self.case.open,
             "error": self.error,
         }
+
+    def _keys_to_watch(self):
+        """The keys of the AirPods whose case to look out for, if any."""
+        _, radio = self.bluez.adapter()
+        devices = self.bluez.devices()
+        if not self.noticing or not radio.get("Powered") or self.scanning or self.step or self.connected:
+            return []
+        if self.calls or not undisturbed(devices):
+            return []
+        keys = [self.keys.get(d.get("Address")) for p, d in sorted(devices.items()) if d.get("Paired")]
+        return [k for k in keys if k]
 
     def _battery(self, path):
         if self.battery:
@@ -206,6 +226,7 @@ class Daemon:
         path, _ = self.bluez.adapter()
         if not path:
             return
+        self.case.watch([])
         self.scanning = on
         self.scan_owner = owner if on else None
         if self.scan_timer:
@@ -249,7 +270,8 @@ class Daemon:
         paired = device.get("Paired")
         self.step = "linking" if paired else "pairing"
         # A radio that is still searching often misses the reply.
-        pause = 600 if self.scanning else 0
+        pause = 600 if self.scanning or self.case.listening else 0
+        self.case.watch([])
         self.scan(False)
 
         def begin():
@@ -512,6 +534,8 @@ class Daemon:
                 part: {**value[part], "old": False} if part in value else {**known.get(part, nothing), "charging": False, "old": True}
                 for part in ("left", "right", "case")
             }
+        elif kind == "key":
+            self.keys.put(self.bluez.devices()[self.connected]["Address"], value)
         elif kind == "places":
             if self.pausing and self.routed:
                 self.pauser.moved(self.places, value)
@@ -560,6 +584,7 @@ class Daemon:
         device = self.bluez.devices().get(path)
         if device and models.is_airpods(device):
             self.error, self.parting = None, True
+            self.keys.drop(device["Address"])
             adapter = path.rsplit("/", 1)[0]
             self.bluez.call(adapter, ADAPTER, "RemoveDevice", GLib.Variant("(o)", (path,)))
 
@@ -628,6 +653,11 @@ class Daemon:
         self.pauser.forget()
         self.changed()
 
+    def set_noticing(self, on):
+        self.noticing = on
+        self.router.set_wants("noticing", on)
+        self.changed()
+
     def reconnect(self):
         path = self.connected
         if not path:
@@ -689,6 +719,7 @@ class Daemon:
                 "SetCodec": self.set_codec,
                 "Reconnect": self.reconnect,
                 "SetPausing": self.set_pausing,
+                "SetNoticing": self.set_noticing,
             }[method](*args)
 
 
@@ -709,6 +740,7 @@ def main():
     for number in (signal.SIGINT, signal.SIGTERM):
         GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, number, loop.quit)
     loop.run()
+    daemon.case.watch([])
     daemon.scan(False)
     if daemon.link:
         daemon.link.close()

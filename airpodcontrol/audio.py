@@ -49,7 +49,7 @@ class Router:
         self._events = None
         self._pending = 0
         state = os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state"
-        self._folder = Path(state) / "air-pod-control"
+        self.folder = Path(state) / "air-pod-control"
 
     def sink(self, address):
         names = [s["name"] for s in _list("sinks")]
@@ -144,14 +144,14 @@ class Router:
 
     def _remember(self, name, what="previous-output"):
         try:
-            self._folder.mkdir(parents=True, exist_ok=True)
-            (self._folder / what).write_text(name)
+            self.folder.mkdir(parents=True, exist_ok=True)
+            (self.folder / what).write_text(name)
         except OSError as e:
             log.warning("cannot save the %s: %s", what, e)
 
     def _recall(self, what="previous-output"):
         try:
-            return (self._folder / what).read_text().strip()
+            return (self.folder / what).read_text().strip()
         except OSError:
             return None
 
@@ -208,7 +208,7 @@ class Router:
         return None
 
     def wants(self, what):
-        """A choice kept between sessions: "microphone" or "pausing"."""
+        """A choice kept between sessions: "microphone", "pausing" or "noticing"."""
         return self._recall(what) != "off"
 
     def set_wants(self, what, on):

@@ -30,5 +30,9 @@ test and release it.
 - Ear places arrive in the order of the last battery message, which can change. `Link`
   turns them into left and right; nothing else should read them raw.
 - `players.py` only resumes what it paused, and only while sound goes to the AirPods.
+- `nearby.py` listens for the case only when nothing but a mouse or keyboard is
+  connected: it adds milliseconds that a MIDI keyboard would show. Keep it so. The
+  identity key is private: never put it in the state, a log or `--status`.
+- Signal strength cannot tell whose AirPods those are; worn ones came in at -79 dBm.
 - Install tests must run as an ordinary user. 0.1.0 shipped a folder only root
   could read and tests run as root passed. dpkg keeps a folder's old mode on upgrade.
