@@ -14,13 +14,14 @@ MODELS = {
     0x0E20: "AirPods Pro",
     0x1420: "AirPods Pro 2",
     0x2420: "AirPods Pro 2",
+    0x2720: "AirPods Pro 3",
     0x0A20: "AirPods Max",
     0x1F20: "AirPods Max",
 }
 _NO_ADAPTIVE = {0x0E20, 0x0A20, 0x1F20}
-# Newer cases, AirPods Pro 3 among them, are double-tapped on the front instead.
+# Newer cases are double-tapped on the front instead.
 BUTTON_CASES = {"AirPods", "AirPods 2", "AirPods 3", "AirPods Pro", "AirPods Pro 2"}
-TAP_CASES = {"AirPods 4", "AirPods 4 ANC"}
+TAP_CASES = {"AirPods 4", "AirPods 4 ANC", "AirPods Pro 3"}
 _NO_NOISE_CONTROL = {0x0220, 0x0F20, 0x1320, 0x1920}
 
 

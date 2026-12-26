@@ -47,6 +47,7 @@ class Protocol(unittest.TestCase):
 class Models(unittest.TestCase):
     def test_modalias_and_advert_agree(self):
         self.assertEqual(models.model_name({"Modalias": "bluetooth:v004Cp2014dB087"}), "AirPods Pro 2")
+        self.assertEqual(models.model_name({"Modalias": "bluetooth:v004Cp2027d0001"}), "AirPods Pro 3")
         advert = bytes.fromhex("0719011420") + bytes(22)
         self.assertEqual(
             models.parse_advert({"ManufacturerData": {0x4C: advert}}), {"model": "AirPods Pro 2", "pairing": False}
