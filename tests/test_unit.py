@@ -51,6 +51,13 @@ class Models(unittest.TestCase):
         self.assertTrue(models.is_airpods({"Name": "Sam's airpods"}))
         self.assertTrue(models.is_airpods({"Name": "Renamed", "UUIDs": [models.SERVICE]}))
 
+    def test_noise_control_choices(self):
+        choices = lambda p: models.modes_for({"Modalias": f"bluetooth:v004Cp{p}d0001"})  # noqa: E731
+        self.assertEqual(choices("2013"), [])  # AirPods 3
+        self.assertNotIn("adaptive", choices("200E"))  # AirPods Pro
+        self.assertIn("adaptive", choices("20FE"))  # not in the table yet
+        self.assertTrue((models.BUTTON_CASES | models.TAP_CASES) <= set(models.MODELS.values()))
+
     def test_other_apple_adverts(self):
         for data in (b"", b"\x10\x05\x01", b"\x07\x19", bytes(30), bytes.fromhex("0719011120") + bytes(22)):
             self.assertIsNone(models.parse_advert({"ManufacturerData": {0x4C: data}}))
@@ -122,10 +129,31 @@ class Window(unittest.TestCase):
                     self.assertFalse(a is not b and a.geometry().intersects(b.geometry()), extra)
             for button in (panel.main, panel.second, panel.link):
                 if button.isVisible():
-                    before = len(calls)
+                    before = len(calls), panel.steps[1].text()
                     button.click()
-                    self.assertGreater(len(calls), before, extra)
+                    self.assertNotEqual((len(calls), panel.steps[1].text()), before, extra)
         panel.hide()
+
+    def test_the_instructions_fit_the_case(self):
+        from PyQt6.QtCore import QSettings
+        from PyQt6.QtWidgets import QApplication
+
+        from airpodcontrol.panel import Panel
+        from tests.shots import BASE, Quiet
+
+        self.app = QApplication.instance() or QApplication([])
+        QSettings("air-pod-control", "window").clear()
+        setup = {**BASE, "phase": "setup", "scanning": True, "device": None, "paired": 0}
+        panel = Panel(Quiet())
+        panel.present(setup)
+        self.assertIn("Double-tap", panel.steps[1].text())
+        panel.link.click()
+        self.assertIn("button", panel.steps[1].text())
+        self.assertTrue(Panel(Quiet()).has_button)  # remembered
+        panel.present({**setup, "nearby": "AirPods 4"})
+        self.assertIn("Double-tap", panel.steps[1].text())
+        panel.present({**setup, "nearby": "AirPods Pro 2"})
+        self.assertIn("button", panel.steps[1].text())
 
 
 if __name__ == "__main__":

@@ -16,7 +16,7 @@ from airpodcontrol.panel import Panel, Theme
 FPS = 25
 LIVE = {"battery": LEVELS, "modes": MODES, "mode": "adaptive"}
 STORY = [
-    (8.8, {"phase": "setup", "scanning": True, "device": None, "paired": 0}),
+    (7.0, {"phase": "setup", "scanning": True, "device": None, "paired": 0}),
     (1.8, {"phase": "found", "scanning": True}),
     (1.8, {"phase": "connecting", "step": "pairing"}),
     (2.4, {"phase": "connected", **LIVE, "routed": True}),

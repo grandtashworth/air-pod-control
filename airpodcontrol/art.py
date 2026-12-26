@@ -293,6 +293,7 @@ class Scene:
         "rise": 0.0,  # buds leave the case
         "case": 1.0,  # case opacity
         "press": 0.0,  # finger on the button
+        "tap": 0.0,  # finger on the front
         "led": 0.0,
         "waves": 0.0,  # searching or connecting
         "music": 0.0,  # sound is playing
@@ -336,6 +337,8 @@ class Scene:
             p.translate(0, 34 * (1 - clamp(n["case"])))
             p.setOpacity(alpha)
             art["ground"].draw(p)
+            nudge = 1 - 0.018 * clamp(n["tap"])  # it gives a little when tapped
+            p.scale(nudge, nudge)
             turn = math.cos(math.pi * n["flip"])
             # Edge on, the case is still about a third as deep as it is wide.
             p.scale(math.copysign(math.hypot(turn, 0.34 * math.sin(math.pi * n["flip"])), turn), 1)
@@ -382,6 +385,20 @@ class Scene:
             p.setBrush(Qt.BrushStyle.NoBrush)
             p.drawPath(seam)
         self._led(p, clamp(n["led"]))
+        tap = clamp(n["tap"])
+        if tap > 0.01:
+            spot = QPointF(0, 34)
+            g = QRadialGradient(spot, 25)
+            g.setColorAt(0, rgba(10, 132, 255, 0.62 * tap))
+            g.setColorAt(0.55, rgba(10, 132, 255, 0.36 * tap))
+            g.setColorAt(1, rgba(10, 132, 255, 0.0))
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(g)
+            p.drawEllipse(spot, 25, 25)
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            p.setPen(QPen(rgba(10, 132, 255, 0.85 * tap), 2.6))
+            r = 32 - 14 * tap
+            p.drawEllipse(spot, r, r)
 
     def _rear(self, p, art, n):
         self._lid(p, art, 1 + (LID_TALL - 1) * n["open"])

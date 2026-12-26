@@ -31,7 +31,7 @@ jobs:
             flow) run=(tests/flow.sh) ;;
             window) run=(tests/window.sh /shots) ;;
           esac
-          docker run --rm --init -e PYTHONDONTWRITEBYTECODE=1 -v "$PWD:/src:ro" -v "$PWD/shots:/shots" -w /src \
+          docker run --rm --init -e HOME=/tmp -e PYTHONDONTWRITEBYTECODE=1 -v "$PWD:/src:ro" -v "$PWD/shots:/shots" -w /src \
             air-pod-control-test "${run[@]}"
         env:
           PART: ${{ matrix.part }}

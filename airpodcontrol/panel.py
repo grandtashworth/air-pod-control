@@ -4,10 +4,11 @@ import ctypes
 import ctypes.util
 import math
 
-from PyQt6.QtCore import QEasingCurve, QElapsedTimer, QPoint, QPointF, QPropertyAnimation, QRectF, Qt, QTimer, pyqtSignal
+from PyQt6.QtCore import QEasingCurve, QElapsedTimer, QPoint, QPointF, QPropertyAnimation, QRectF, QSettings, Qt, QTimer, pyqtSignal
 from PyQt6.QtGui import QBrush, QColor, QFont, QGuiApplication, QImage, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap
 from PyQt6.QtWidgets import QAbstractButton, QHBoxLayout, QLabel, QSizePolicy, QVBoxLayout, QWidget
 
+from . import models
 from .art import AMBER, BLUE, GREEN, Scene, rgba, smooth
 
 WIDTH, HEIGHT, RADIUS, MARGIN = 348, 500, 34, 30
@@ -15,7 +16,7 @@ ART = QPointF(WIDTH / 2, 148)
 WORDS = 262  # where the text starts
 
 PROBLEMS = {
-    "refused": ("They didn’t agree to pair", "Hold the case button until the light flashes white, then try again."),
+    "refused": ("They didn’t agree to pair", "Make the light on the case flash white again, then try again."),
     "unreachable": ("Can’t reach your AirPods", "Open the lid close to this computer, then try again."),
     "stale": ("Your AirPods were reset", "They no longer know this computer. Set them up again."),
     "no-support": ("Bluetooth sound is missing", "Install libspa-0.2-bluetooth (Debian, Ubuntu) or pipewire-pulseaudio (Fedora), then log in again."),
@@ -301,6 +302,8 @@ class Panel(QWidget):
         self.backdrop = None
         self.theme = Theme(is_dark())
         self.scene = Scene()
+        # AirPods Pro 3 and AirPods 4 have none; the link below switches.
+        self.has_button = QSettings("air-pod-control", "window").value("case-button", False, type=bool)
         self.clock = QElapsedTimer()
         self.loop = 0.0
         self.peeking = False
@@ -390,15 +393,21 @@ class Panel(QWidget):
             main = ("Turn on Bluetooth", lambda: call("PowerOn"))
         elif phase == "setup":
             title = "Let’s connect your AirPods"
-            steps = ["Put both in the case and open the lid", "Hold the button on the back until the light flashes white"]
-            if state.get("nearby"):
-                hint = f"I can see {state['nearby']} nearby. Now hold the button."
+            nearby = state.get("nearby")
+            if nearby and nearby != before.get("nearby") and nearby in models.BUTTON_CASES | models.TAP_CASES:
+                self.has_button = nearby in models.BUTTON_CASES
+            if self.has_button:
+                do, other = "Hold the button on the back until the light flashes white", "My case has no button"
             else:
-                hint = "No button? Double-tap the front of the case."
+                do, other = "Double-tap the front of the case until the light flashes white", "My case has a button on the back"
+            steps = ["Put both in the case and open the lid", do]
+            if nearby:
+                hint = f"I can see {nearby} nearby."
+            link = (other, self._other_case)
             if not state.get("scanning"):
                 main = again
             if state.get("paired"):
-                link = ("Back to my AirPods", lambda: call("Scan", False))
+                second = ("Back", lambda: call("Scan", False))
         elif phase == "found":
             title, note = name, "Ready to connect to this computer."
             main = ("Connect", lambda: call("Connect", path))
@@ -450,6 +459,12 @@ class Panel(QWidget):
             self.scene.jump()
         self.update()
 
+    def _other_case(self):
+        self.has_button = not self.has_button
+        QSettings("air-pod-control", "window").setValue("case-button", self.has_button)
+        self.loop = 0.0
+        self.present(self.state)
+
     @staticmethod
     def _say(label, text):
         label.setText(text)
@@ -475,6 +490,16 @@ class Panel(QWidget):
                 pose = {"open": 0.0}
             elif self.still:
                 pose = {"open": 1.0, "led": 1.0}
+            elif not self.has_button:
+                # Lid opens, two quick taps on the front, light flashes.
+                t %= 8.6
+                touch = max(math.exp(-(((t - at) / 0.13) ** 2)) for at in (3.0, 3.5))
+                pose = {
+                    "open": float(0.9 < t < 7.9),
+                    "tap": touch,
+                    "led": (0.5 - 0.5 * math.cos((t - 4.3) * 2 * math.pi / 0.9)) if 4.3 < t < 7.9 else 0.0,
+                }
+                self.scene.now["tap"], self.scene.now["led"] = pose["tap"], pose["led"]
             else:
                 # Lid opens, case turns, button is held, case turns back, light flashes.
                 t %= 11.0
@@ -485,7 +510,7 @@ class Panel(QWidget):
                     "led": (0.5 - 0.5 * math.cos((t - 7.6) * 2 * math.pi / 0.9)) if 7.6 < t < 10.3 else 0.0,
                 }
                 self.scene.now["press"], self.scene.now["led"] = pose["press"], pose["led"]
-            self._light_step(0 if t < 3.0 else 1)
+            self._light_step(0 if t < (3.0 if self.has_button else 2.5) else 1)
         elif phase == "found":
             pose = {"open": 1.0, "led": 0.8 + 0.2 * math.sin(t * 4), "waves": 0.6}
         elif phase == "connecting":

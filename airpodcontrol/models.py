@@ -17,7 +17,10 @@ MODELS = {
     0x0A20: "AirPods Max",
     0x1F20: "AirPods Max",
 }
-_ADAPTIVE = {0x1B20, 0x1420, 0x2420}
+_NO_ADAPTIVE = {0x0E20, 0x0A20, 0x1F20}
+# Newer cases, AirPods Pro 3 among them, are double-tapped on the front instead.
+BUTTON_CASES = {"AirPods", "AirPods 2", "AirPods 3", "AirPods Pro", "AirPods Pro 2"}
+TAP_CASES = {"AirPods 4", "AirPods 4 ANC"}
 _NO_NOISE_CONTROL = {0x0220, 0x0F20, 0x1320, 0x1920}
 
 
@@ -44,12 +47,13 @@ def model_name(device):
 
 
 def modes_for(device):
-    """Noise control choices. Models not listed get the three most have."""
+    """Noise control choices. A model not listed is newer than this table, so it
+    gets them all; AirPods answer with another mode if they lack the one asked."""
     product = product_id(device)
     if product in _NO_NOISE_CONTROL:
         return []
     modes = ["off", "transparency", "cancel"]
-    if product in _ADAPTIVE:
+    if product not in _NO_ADAPTIVE:
         modes.insert(2, "adaptive")
     return modes
 

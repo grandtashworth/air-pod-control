@@ -7,4 +7,4 @@ case "${1:-}" in
   unit) set -- python3 -m unittest -v tests.test_unit ;;
   flow) set -- tests/flow.sh ;;
 esac
-exec docker run --rm --init -e PYTHONDONTWRITEBYTECODE=1 -v "$PWD:/src:ro" -w /src air-pod-control-test "$@"
+exec docker run --rm --init -e HOME=/tmp -e PYTHONDONTWRITEBYTECODE=1 -v "$PWD:/src:ro" -w /src air-pod-control-test "$@"

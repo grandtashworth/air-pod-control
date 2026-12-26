@@ -20,7 +20,8 @@ MODES = ["off", "transparency", "adaptive", "cancel"]
 SHOTS = {
     "setup-lid": ({"phase": "setup", "scanning": True, "device": None, "paired": 0}, 2.5),
     "setup-button": ({"phase": "setup", "scanning": True, "device": None, "paired": 0, "nearby": "AirPods Pro 2"}, 6.0),
-    "setup-light": ({"phase": "setup", "scanning": True, "device": None, "paired": 1}, 9.0),
+    "setup-tap": ({"phase": "setup", "scanning": True, "device": None, "paired": 0}, 3.05),
+    "setup-light": ({"phase": "setup", "scanning": True, "device": None, "paired": 1}, 4.75),
     "found": ({"phase": "found", "scanning": True}, 1.5),
     "connecting": ({"phase": "connecting", "step": "sound"}, 1.5),
     "connected": ({"phase": "connected", "battery": LEVELS, "modes": MODES, "mode": "adaptive", "routed": True}, 3),
@@ -67,11 +68,11 @@ if __name__ == "__main__":
             picture.save(f"{out}/{name}-{'dark' if dark else 'light'}.png")
             pictures.append(picture)
         w, h = pictures[0].width() // 2, pictures[0].height() // 2
-        sheet = QImage(w * 6, h * 2, QImage.Format.Format_RGB32)
+        sheet = QImage(w * 7, h * 2, QImage.Format.Format_RGB32)
         sheet.fill(QColor("#3c4a68" if dark else "#b9c8e6"))
         p = QPainter(sheet)
         p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
         for i, picture in enumerate(pictures):
-            p.drawPixmap(QRectF(i % 6 * w, i // 6 * h, w, h), QPixmap(picture), QRectF(picture.rect()))
+            p.drawPixmap(QRectF(i % 7 * w, i // 7 * h, w, h), QPixmap(picture), QRectF(picture.rect()))
         p.end()
         sheet.save(f"{out}/sheet-{'dark' if dark else 'light'}.png")

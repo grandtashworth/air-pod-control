@@ -33,8 +33,9 @@ Without it, open the window from the applications menu.
 ## Connecting
 
 1. Put both AirPods in the case and open the lid.
-2. Hold the button on the back until the light flashes white. AirPods with no
-   button: double-tap the front of the case.
+2. Make the light flash white:
+   - AirPods Pro 3 and AirPods 4: double-tap the front of the case.
+   - Earlier models: hold the button on the back of the case.
 3. Click **Connect**.
 
 They stay paired with your phone too. Whichever device connects last has them.
