@@ -111,7 +111,7 @@ They stay paired with your phone too. Whichever device connects last has them.
 ## How it works
 
 ```mermaid
-flowchart LR
+flowchart TB
     icon["Icon and window"] <-->|D-Bus| service["Background service"]
     service -->|"connect, search"| bluez["BlueZ"]
     service -->|"move the sound"| sound["PipeWire or PulseAudio"]
