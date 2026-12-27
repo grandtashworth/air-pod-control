@@ -50,3 +50,5 @@ test and release it.
   WirePlumber's `data-loop`, not PipeWire's.
 - Install tests must run as an ordinary user. 0.1.0 shipped a folder only root
   could read and tests run as root passed. dpkg keeps a folder's old mode on upgrade.
+- `tools/metrics.py` and `metrics.json` are the project's own numbers, from GitHub and this
+  computer only. The app itself reports nothing to anybody. Keep it so.

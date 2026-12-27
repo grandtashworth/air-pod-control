@@ -1,0 +1,34 @@
+{
+  "project": "air-pod-control",
+  "what_it_is_for": "People on Linux connect their AirPods and hear good sound",
+  "ask": {
+    "here": ["python3", "tools/metrics.py"],
+    "for_a_person": ["python3", "tools/metrics.py", "--say"],
+    "needs": "gh, signed in as the owner: GitHub shows visits to nobody else",
+    "worth_asking_every_minutes": 360,
+    "from_afar": "Everything but here.* works from any computer with that sign-in"
+  },
+  "metrics": {
+    "downloads.downloads":  {"means": "Packages downloaded since 27 Dec 2026. The number to watch. Includes machines and people updating, so it is not a number of users", "from": "GitHub releases", "good": "up", "works": true},
+    "downloads.all_deb":    {"means": "Every .deb ever downloaded, our own tests included", "from": "GitHub releases", "good": "up", "works": true},
+    "downloads.all_rpm":    {"means": "The same for .rpm", "from": "GitHub releases", "good": "up", "works": true},
+    "visits.visits":        {"means": "Different people who saw the project page in the last 14 days. GitHub is up to a day or so behind", "from": "GitHub traffic", "good": "up", "works": true},
+    "visits.views":         {"means": "Pages they looked at", "from": "GitHub traffic", "good": "up", "works": true},
+    "from.*":               {"means": "People who came from this site in the last 14 days", "from": "GitHub traffic", "good": "up", "works": true},
+    "people.tested":        {"means": "Reports from people who tried it with their AirPods", "from": "GitHub issues", "good": "up", "works": true},
+    "people.problems":      {"means": "Problems ever reported", "from": "GitHub issues", "good": null, "works": true},
+    "people.problems_open": {"means": "Problems nobody has solved yet", "from": "GitHub issues", "good": "down", "tell_somebody_at": 1, "works": true},
+    "people.stars":         {"means": "Stars on GitHub", "from": "GitHub", "good": "up", "works": true},
+    "checks.fine":          {"means": "How many of the last builds passed", "from": "GitHub Actions", "good": "up", "works": true},
+    "checks.of":            {"means": "Out of how many, 20 at most", "from": "GitHub Actions", "good": null, "works": true},
+    "here.running":         {"means": "1 if the background service answers on this computer, 0 if not. Missing where the app is not installed", "from": "air-pod-control --status", "good": "up", "tell_somebody_at": 0, "works": true},
+    "here.connected":       {"means": "AirPods are connected now", "from": "air-pod-control --status", "good": null, "works": true},
+    "here.error":           {"means": "The app is showing an error now", "from": "air-pod-control --status", "good": "down", "tell_somebody_at": 1, "works": true},
+    "here.signal":          {"means": "Strength of the Bluetooth signal, only while connected and the window is open", "unit": "dBm", "from": "air-pod-control --status", "good": "up", "works": true}
+  },
+  "never": [
+    "Anything sent by the app from somebody else's computer. It reports nothing, and it stays that way",
+    "The AirPods' name, address or key",
+    "Who downloaded it, or who wrote an issue"
+  ]
+}
