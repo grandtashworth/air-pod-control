@@ -1,6 +1,6 @@
-<h1 align="center">
+<p align="center">
 <picture><source media="(prefers-color-scheme: dark)" srcset="docs/header-dark.svg"><img src="docs/header-light.svg" width="100%" alt="Air Pod Control. AirPods, at home on Linux. Click the icon, follow the picture, and your sound moves over."></picture>
-</h1>
+</p>
 
 <p align="center">
 <a href="https://github.com/grandtashworth/air-pod-control/releases/latest/download/air-pod-control.deb"><img src="docs/get-deb.svg" height="46" alt="Download for Debian and Ubuntu"></a>

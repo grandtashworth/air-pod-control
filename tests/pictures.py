@@ -23,7 +23,7 @@ from airpodcontrol.panel import Panel, Theme
 
 DOCS = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "docs")
 LIVE = {"battery": LEVELS, "modes": MODES, "mode": "adaptive"}
-FPS = 20
+FPS = 16
 STORY = [
     (7.0, {"phase": "setup", "scanning": True, "device": None, "paired": 0}),
     (1.8, {"phase": "found", "scanning": True}),
@@ -68,6 +68,8 @@ def outline(text, size, weight, x, y, spacing=0.0, middle=True):
 
 
 def header(dark):
+    # On a background of its own: GitHub's theme and the desktop's can differ, and
+    # GitHub picks the picture by the desktop's.
     bud = parts(2.0)["bud"]
     store = QBuffer()
     store.open(QIODevice.OpenModeFlag.WriteOnly)
@@ -80,18 +82,18 @@ def header(dark):
             far = i / 27
             tall = (26 + 84 * abs(math.sin(i * 1.27 + 0.6) * math.cos(i * 0.41))) * (1 - far) ** 0.55 + 6
             bars.append(
-                f'<rect x="{640 + side * (178 + i * 16.4) - 3:.1f}" y="{298 - tall / 2:.1f}" width="6" height="{tall:.1f}" rx="3" '
+                f'<rect x="{640 + side * (178 + i * 16.4) - 3:.1f}" y="{316 - tall / 2:.1f}" width="6" height="{tall:.1f}" rx="3" '
                 f'opacity="{0.95 * (1 - far) ** 1.2 + 0.05:.2f}" style="animation-duration:{0.72 + (i * 7 % 5) * 0.11:.2f}s;animation-delay:{i * 0.07 - 4:.2f}s"/>'
             )
     pods = "".join(
-        f'<g class="pod" style="animation-delay:{-1.3 * (side > 0):.1f}s"><image transform="translate({640 + side * 82} 286) rotate({side * 5}) scale({-side * 1.75} 1.75)" '
+        f'<g class="pod" style="animation-delay:{-1.3 * (side > 0):.1f}s"><image transform="translate({640 + side * 82} 304) rotate({side * 5}) scale({-side * 1.75} 1.75)" '
         f'x="{box.x()}" y="{box.y()}" width="{box.width()}" height="{box.height()}" href="data:image/png;base64,{picture}"/></g>'
         for side in (-1, 1)
     )
-    title = outline("AirPods, at home on Linux", 76, QFont.Weight.DemiBold, 640, 92, -1.6)
-    line = outline("Click the icon, follow the picture, and your sound moves over.", 27, QFont.Weight.Normal, 640, 146)
+    title = outline("AirPods, at home on Linux", 76, QFont.Weight.DemiBold, 640, 118, -1.6)
+    line = outline("Click the icon, follow the picture, and your sound moves over.", 27, QFont.Weight.Normal, 640, 170)
     with open(f"{DOCS}/header-{'dark' if dark else 'light'}.svg", "w") as f:
-        f.write(f"""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 425" role="img" aria-label="AirPods, at home on Linux. Click the icon, follow the picture, and your sound moves over.">
+        f.write(f"""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 460" role="img" aria-label="AirPods, at home on Linux. Click the icon, follow the picture, and your sound moves over.">
 <style>
 rect{{fill:#0a84ff;transform-box:fill-box;transform-origin:center;animation:beat 1s ease-in-out infinite alternate}}
 .pod{{animation:float 3.7s ease-in-out infinite alternate}}
@@ -99,6 +101,8 @@ rect{{fill:#0a84ff;transform-box:fill-box;transform-origin:center;animation:beat
 @keyframes float{{from{{transform:translateY(-5px)}}to{{transform:translateY(5px)}}}}
 @media (prefers-reduced-motion:reduce){{rect,.pod{{animation:none}}}}
 </style>
+<defs><linearGradient id="g" x2=".35" y2="1"><stop stop-color="{'#2b3140' if dark else '#fbfdff'}"/><stop offset="1" stop-color="{'#161a24' if dark else '#d9e5f7'}"/></linearGradient></defs>
+<path d="M32 0H1248a32 32 0 0 1 32 32V428a32 32 0 0 1-32 32H32a32 32 0 0 1-32-32V32A32 32 0 0 1 32 0Z" fill="url(#g)"/>
 <path fill="{'#f0f3f8' if dark else '#1c1f26'}" d="{title}"/>
 <path fill="{'#9da7b5' if dark else '#59636e'}" d="{line}"/>
 {''.join(bars)}
@@ -126,7 +130,8 @@ def webp(image, name, width):
 
 
 def animate(frames, name, ms, quality):
-    subprocess.check_call(["img2webp", "-loop", "0", "-lossy", "-q", str(quality), "-m", "4", "-d", str(ms), *frames, "-o", f"{DOCS}/{name}.webp"], stdout=subprocess.DEVNULL)
+    # Every frame whole (kmax 1): built on earlier ones, soft glows turn blocky.
+    subprocess.check_call(["img2webp", "-loop", "0", "-kmin", "0", "-kmax", "1", "-lossy", "-q", str(quality), "-m", "4", "-d", str(ms), *frames, "-o", f"{DOCS}/{name}.webp"], stdout=subprocess.DEVNULL)
 
 
 def icons():
