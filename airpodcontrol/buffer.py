@@ -1,10 +1,11 @@
 """Giving Bluetooth sound room to wait while the radio is busy.
 
-PipeWire lets about three packets wait for the radio, and throws away what does
-not fit: a gap of some 25 ms each time. In a room full of Wi-Fi that was a gap
-every two seconds. With room for about a third of a second only one long stall a
-minute got through. PipeWire has no setting for it, so this takes a second handle on the socket
-it uses, which the system allows between one person's own programs, and enlarges it.
+PipeWire lets four packets, a tenth of a second, wait for the radio, and throws
+away what does not fit: a gap of some 25 ms each time. In a room full of Wi-Fi
+that was a gap every two seconds. With room for about a third of a second only one
+long stall a minute got through. PipeWire has no setting for it, so this takes a
+second handle on the socket it uses, which the system allows between one person's
+own programs, and enlarges it.
 """
 
 import ctypes

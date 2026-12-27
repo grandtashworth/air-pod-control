@@ -37,7 +37,8 @@ test and release it.
 - Signal strength cannot tell whose AirPods those are; worn ones came in at -79 dBm.
 - `buffer.py` enlarges the send buffer of PipeWire's A2DP socket, which discards sound
   when full. The socket is new each time sound starts, so it follows BlueZ's
-  `MediaTransport1.State`. Measured by RTP sequence numbers in a `btmon` capture:
+  `MediaTransport1.State`. PipeWire keeps the old size in mind, so after a long stall
+  the bitpool stays lower until sound starts anew. Measured by RTP sequence numbers in a `btmon` capture:
   3, 5 and 9 gaps in 14 s before, none after; one stall longer than the buffer in the
   next minute. Containers forbid `pidfd_getfd`, so that unit test skips there. On Bluetooth sockets `TIOCOUTQ` is the
   room left, not the bytes waiting.
