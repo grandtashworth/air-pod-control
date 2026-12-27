@@ -1,15 +1,18 @@
 """The icon in the notification area."""
 
 import logging
+import os
+import platform
 import signal
 import sys
+from urllib.parse import urlencode
 
 from gi.repository import Gio, GLib
-from PyQt6.QtCore import QPoint, QTimer
-from PyQt6.QtGui import QCursor, QGuiApplication, QIcon
+from PyQt6.QtCore import QPoint, QTimer, QUrl
+from PyQt6.QtGui import QCursor, QDesktopServices, QGuiApplication, QIcon
 from PyQt6.QtWidgets import QApplication, QMenu, QMessageBox, QSystemTrayIcon
 
-from . import INTERFACE, OBJECT_PATH, TRAY_NAME
+from . import INTERFACE, OBJECT_PATH, PROJECT, TRAY_NAME, __version__
 from .art import tray_case, tray_icon
 from .battery import Watcher
 from .client import STARTING, Client
@@ -25,6 +28,20 @@ def wants_stillness():
     if not source or not source.lookup(name, True):
         return False
     return not Gio.Settings.new(name).get_boolean("enable-animations")
+
+
+def report_form(state):
+    """The problem form with the first answers filled in. Only what cannot tell
+    one person from another: never the name or address of their AirPods."""
+    try:
+        system = platform.freedesktop_os_release().get("PRETTY_NAME", "Linux")
+    except OSError:
+        system = "Linux"
+    desktop = os.environ.get("XDG_CURRENT_DESKTOP", "")
+    answers = {"template": "problem.yml", "version": __version__, "system": ", ".join(filter(None, [system, desktop]))}
+    if state["device"]:
+        answers["model"] = state["device"]["model"]
+    return f"{PROJECT}/issues/new?{urlencode(answers)}"
 
 
 LID_FRAMES = 12
@@ -58,6 +75,7 @@ class Tray:
         self.case_item.triggered.connect(lambda on: self.client.call("SetNoticing", on))
         self.new_item = menu.addAction("Set up other AirPods", self.set_up)
         menu.addSeparator()
+        menu.addAction("Report a problem", lambda: QDesktopServices.openUrl(QUrl(report_form(self.state))))
         # Not quit(): that asks open windows first, and the panel only hides.
         menu.addAction("Quit", lambda: app.exit(0))
         self.menu = menu

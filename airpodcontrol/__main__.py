@@ -34,7 +34,7 @@ def status():
 
     from gi.repository import Gio, GLib
 
-    from . import BUS_NAME, INTERFACE, OBJECT_PATH
+    from . import BUS_NAME, INTERFACE, OBJECT_PATH, __version__
 
     try:
         bus = Gio.bus_get_sync(Gio.BusType.SESSION)
@@ -45,7 +45,7 @@ def status():
     state = json.loads(reply.unpack()[0])
     if state["device"]:  # people paste this into bug reports
         state["device"] = {"model": state["device"]["model"]}
-    print(json.dumps(state, indent=2))
+    print(json.dumps({"version": __version__, **state}, indent=2))
     return 0
 
 

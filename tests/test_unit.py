@@ -361,6 +361,18 @@ class CallingBack(unittest.TestCase):
         self.assertFalse(would(returns=(5, 20, 40)))  # it keeps happening
 
 
+class Reporting(unittest.TestCase):
+    def test_the_form_never_names_the_airpods(self):
+        from airpodcontrol.tray import report_form
+
+        device = {"path": "/org/bluez/hci0/dev_AA_BB", "name": "Sam’s AirPods", "model": "AirPods 4"}
+        address = report_form({"device": device})
+        self.assertIn("model=AirPods+4", address)
+        self.assertNotIn("Sam", address)
+        self.assertNotIn("AA_BB", address)
+        self.assertNotIn("model", report_form({"device": None}))
+
+
 class Quality(unittest.TestCase):
     def judge(self, active, *names):
         card = {"name": "bluez_card.AA_BB", "active_profile": active, "profiles": {n: {"available": True} for n in names}}
