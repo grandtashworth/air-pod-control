@@ -1,0 +1,14 @@
+name: I have an idea
+description: Something it could do, or do better
+labels: [enhancement]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What are you trying to do?
+    validations:
+      required: true
+  - type: textarea
+    id: how
+    attributes:
+      label: How would you like it to work?

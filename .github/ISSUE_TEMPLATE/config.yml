@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Troubleshooting
+    url: https://github.com/grandtashworth/air-pod-control/blob/main/docs/troubleshooting.md
+    about: Crackling, gaps, pairing and microphone problems, with the fix for each

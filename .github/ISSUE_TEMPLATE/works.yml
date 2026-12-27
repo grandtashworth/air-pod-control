@@ -1,0 +1,35 @@
+name: I tried it with my AirPods
+description: Tell us which model and Linux you have, and what worked
+labels: [tested]
+body:
+  - type: input
+    id: model
+    attributes:
+      label: Which AirPods?
+      placeholder: AirPods 4
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: Which Linux and desktop?
+      placeholder: Ubuntu 26.04, GNOME
+    validations:
+      required: true
+  - type: checkboxes
+    id: worked
+    attributes:
+      label: What worked?
+      description: Leave out what did not work or you did not try.
+      options:
+        - label: Connecting by following the picture
+        - label: Sound moved to the AirPods, and back
+        - label: Battery levels
+        - label: Noise control
+        - label: Microphone
+        - label: Pausing when one comes out
+        - label: Noticing the case opening
+  - type: textarea
+    id: more
+    attributes:
+      label: Anything that did not, or that surprised you?

@@ -1,12 +1,22 @@
 name: Something isn't working
 description: Connecting, sound, battery, noise control or the window
+labels: [bug]
 body:
+  - type: markdown
+    attributes:
+      value: Thank you for taking the time. Please leave out your AirPods' name and address.
   - type: textarea
     id: what
     attributes:
       label: What happened, and what does the window say?
     validations:
       required: true
+  - type: dropdown
+    id: step
+    attributes:
+      label: If sound breaks up, which step has the warning?
+      description: Play something and open Connection in the icon's menu.
+      options: [Player, Computer, Radio, None of them, It says telephone mode]
   - type: input
     id: model
     attributes:
@@ -21,6 +31,11 @@ body:
       placeholder: Fedora 44, GNOME
     validations:
       required: true
+  - type: input
+    id: version
+    attributes:
+      label: Which version of Air Pod Control?
+      description: air-pod-control --version
   - type: textarea
     id: status
     attributes:
