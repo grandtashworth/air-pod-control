@@ -60,6 +60,7 @@ jobs:
           tag=$(git ls-remote --tags origin "refs/tags/v$version")
           [ -n "$tag" ] && fresh=false || fresh=true
           echo "fresh=$fresh" >>"$GITHUB_OUTPUT"
+          packaging/notes.sh "$version" >>"$GITHUB_STEP_SUMMARY"
           echo "Version $version, new: $fresh" >>"$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v7
         with:
@@ -95,13 +96,19 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
         with:
           name: packages
           path: dist
       - run: |
+          # The same files under names that never change, for lasting links.
+          cp dist/*.deb dist/air-pod-control.deb
+          cp dist/*.rpm dist/air-pod-control.rpm
+          (cd dist && sha256sum -- *.deb *.rpm >SHA256SUMS)
+          packaging/notes.sh "$VERSION" >notes.md
           gh release create "v$VERSION" dist/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
-            --title "Air Pod Control $VERSION" --generate-notes
+            --title "Air Pod Control $VERSION" --notes-file notes.md
         env:
           VERSION: ${{ needs.package.outputs.version }}
           GH_TOKEN: ${{ github.token }}

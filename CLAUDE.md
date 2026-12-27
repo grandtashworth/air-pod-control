@@ -18,7 +18,10 @@ test and release it.
   they start a sound server. They refuse if they see a sound card.
 - `Panel.closeEvent` refuses to close, so quit with `app.exit(0)`, not `quit()`.
 - Look at a change: `python3 tests/shots.py /tmp/shots`, then read `sheet-light.png`.
-- After changing the artwork run `packaging/icon.py` and `tests/demo.py`.
+- After changing the artwork run `packaging/icon.py` and `tests/pictures.py`.
+- A release needs an entry in `CHANGELOG.md`; the build fails without one. `air-pod-control.deb`
+  and `.rpm` are fixed names that the README links to: keep them on every release.
+- `report_form` puts answers in a web address: never the AirPods' name or address.
 - `journey.py` and `health.py` say which step loses sound: player, computer or radio.
   Never write that nothing is being lost: AirPods do not report what they receive.
   A borrowed socket keeps the channel open, so hold it for two seconds at most.
