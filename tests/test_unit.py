@@ -16,6 +16,7 @@ from gi.repository import GLib
 from airpodcontrol import aap, health, models
 from airpodcontrol.audio import Router
 from airpodcontrol.battery import Watcher
+from airpodcontrol.bluez import ADAPTER, DEVICE, Bluez
 from airpodcontrol.buffer import _borrow as borrow
 from airpodcontrol.buffer import find_music, give_room
 from airpodcontrol.journey import Gaps, Probe, Recent
@@ -129,6 +130,29 @@ class Places(unittest.TestCase):
         self.assertEqual(whereabouts({"left": "out", "right": "ear"}), "Left is out")
         self.assertEqual(whereabouts({"left": "out", "right": "case"}), "Left is out, right is in the case")
         self.assertEqual(whereabouts({"left": "case", "right": "case"}), "Both are in the case")
+
+
+class TwoAdapters(unittest.TestCase):
+    def setUp(self):
+        self.bluez = Bluez.__new__(Bluez)
+        self.bluez.objects = {
+            "/org/bluez/hci0": {ADAPTER: {"Powered": True}},
+            "/org/bluez/hci0/dev_A": {DEVICE: {"Paired": True}},
+            "/org/bluez/hci1": {ADAPTER: {"Powered": True}},
+            "/org/bluez/hci1/dev_A": {DEVICE: {"Paired": False}},
+        }
+
+    def test_only_what_the_adapter_in_use_knows(self):
+        self.assertEqual(list(self.bluez.devices()), ["/org/bluez/hci0/dev_A"])
+
+    def test_the_other_one_when_the_first_is_off(self):
+        self.bluez.objects["/org/bluez/hci0"][ADAPTER]["Powered"] = False
+        self.assertEqual(self.bluez.adapter()[0], "/org/bluez/hci1")
+        self.assertEqual(list(self.bluez.devices()), ["/org/bluez/hci1/dev_A"])
+
+    def test_no_adapter(self):
+        self.bluez.objects = {}
+        self.assertEqual(self.bluez.devices(), {})
 
 
 class LowBattery(unittest.TestCase):

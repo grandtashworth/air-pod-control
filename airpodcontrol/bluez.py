@@ -99,7 +99,10 @@ class Bluez:
         return next((a for a in found if a[1].get("Powered")), found[0] if found else (None, {}))
 
     def devices(self):
-        return {p: i[DEVICE] for p, i in self.objects.items() if DEVICE in i}
+        """What the adapter in use knows. Each adapter has its own pairings, so
+        AirPods paired with another one cannot be reached from this one."""
+        adapter, _ = self.adapter()
+        return {p: i[DEVICE] for p, i in self.objects.items() if DEVICE in i and p.startswith(f"{adapter}/")}
 
     def battery(self, path):
         return self.objects.get(path, {}).get(BATTERY, {}).get("Percentage")
