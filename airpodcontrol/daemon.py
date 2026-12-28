@@ -21,6 +21,7 @@ from .link import Link
 from .nearby import CaseWatch, Keys, undisturbed
 from .players import Pauser
 from .priority import raise_sound
+from .rfkill import unblock
 
 log = logging.getLogger(__name__)
 
@@ -582,13 +583,23 @@ class Daemon:
 
     def power_on(self):
         path, _ = self.bluez.adapter()
+        if not path:
+            return
+        # BlueZ hears about a lifted block a moment later, and refuses until then.
+        tries = 6 if unblock(path.rsplit("/", 1)[1]) else 1
 
-        def done(_reply, error):
-            self.error = "power" if error else None
-            self.changed()
+        def turn(left):
+            def done(_reply, error):
+                if error and left > 1:
+                    GLib.timeout_add(500, turn, left - 1)
+                    return
+                self.error = "power" if error else None
+                self.changed()
 
-        if path:
             self.bluez.set(path, ADAPTER, "Powered", GLib.Variant("b", True), done)
+            return False
+
+        turn(tries)
 
     def disconnect(self):
         path = self.connected or self.target

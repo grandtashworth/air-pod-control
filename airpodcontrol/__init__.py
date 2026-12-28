@@ -1,6 +1,6 @@
 """Air Pod Control: AirPods on Linux, from the notification area."""
 
-__version__ = "0.1.15"
+__version__ = "0.1.16"
 
 BUS_NAME = "io.github.grandtashworth.AirPodControl"
 OBJECT_PATH = "/io/github/grandtashworth/AirPodControl"

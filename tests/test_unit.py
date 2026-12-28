@@ -23,6 +23,7 @@ from airpodcontrol.journey import Gaps, Probe, Recent
 from airpodcontrol.link import Link
 from airpodcontrol.nearby import CaseWatch, Keys, aes, made_with, undisturbed
 from airpodcontrol.priority import waiting
+from airpodcontrol.rfkill import unblock
 
 
 class Protocol(unittest.TestCase):
@@ -130,6 +131,33 @@ class Places(unittest.TestCase):
         self.assertEqual(whereabouts({"left": "out", "right": "ear"}), "Left is out")
         self.assertEqual(whereabouts({"left": "out", "right": "case"}), "Left is out, right is in the case")
         self.assertEqual(whereabouts({"left": "case", "right": "case"}), "Both are in the case")
+
+
+class Block(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.classes, self.device = Path(folder.name), Path(folder.name) / "device"
+        self.device.touch()
+        self.radio = self.classes / "hci1" / "rfkill7"
+        self.radio.mkdir(parents=True)
+        (self.radio / "index").write_text("7\n")
+
+    def lift(self, soft):
+        (self.radio / "soft").write_text(soft)
+        return unblock("hci1", self.classes, self.device)
+
+    def test_lifts_this_one_only(self):
+        self.assertTrue(self.lift("1\n"))
+        self.assertEqual(self.device.read_bytes(), bytes([7, 0, 0, 0, 2, 2, 0, 0]))
+
+    def test_leaves_an_open_one(self):
+        self.assertFalse(self.lift("0\n"))
+        self.assertEqual(self.device.read_bytes(), b"")
+
+    def test_not_allowed(self):
+        self.device = self.classes  # opening a folder fails as a refusal does
+        self.assertFalse(self.lift("1\n"))
 
 
 class TwoAdapters(unittest.TestCase):

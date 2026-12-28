@@ -56,3 +56,5 @@ test and release it.
   a rule on "add" comes too early.
 - `tools/metrics.py` and `metrics.json` are the project's own numbers, from GitHub and this
   computer only. The app itself reports nothing to anybody. Keep it so.
+- BlueZ refuses `Powered` while rfkill blocks the adapter. `rfkill.py` lifts a software block on that
+  adapter alone, and only when the person presses the button.

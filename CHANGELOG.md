@@ -1,5 +1,11 @@
 # What's new
 
+## 0.1.16
+
+28 December 2026
+
+- **Turn on Bluetooth** now works when Bluetooth was switched off by airplane mode or another program. It used to say that Bluetooth wouldn't turn on.
+
 ## 0.1.15
 
 28 December 2026
