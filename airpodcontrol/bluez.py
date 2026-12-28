@@ -4,6 +4,8 @@ import logging
 
 from gi.repository import Gio, GLib
 
+from .models import is_airpods
+
 log = logging.getLogger(__name__)
 
 ADAPTER = "org.bluez.Adapter1"
@@ -94,15 +96,30 @@ class Bluez:
         self.on_change()
 
     def adapter(self):
-        """(path, properties) of the adapter to use: a powered one if any."""
-        found = [(p, i[ADAPTER]) for p, i in sorted(self.objects.items()) if ADAPTER in i]
-        return next((a for a in found if a[1].get("Powered")), found[0] if found else (None, {}))
+        """(path, properties) of the adapter to use. A powered one, if any; then
+        the one AirPods are connected to, or paired with; then the newer kind of
+        Bluetooth, which is why somebody adds a second one."""
+
+        def worth(found):
+            path, radio = found
+            pods = [d for d in self._known(path).values() if is_airpods(d)]
+            return (
+                bool(radio.get("Powered")),
+                any(d.get("Connected") for d in pods),
+                any(d.get("Paired") for d in pods),
+                radio.get("Version", 0),
+            )
+
+        adapters = [(p, i[ADAPTER]) for p, i in sorted(self.objects.items()) if ADAPTER in i]
+        return max(adapters, key=worth, default=(None, {}))
+
+    def _known(self, adapter):
+        return {p: i[DEVICE] for p, i in self.objects.items() if DEVICE in i and p.startswith(f"{adapter}/")}
 
     def devices(self):
         """What the adapter in use knows. Each adapter has its own pairings, so
         AirPods paired with another one cannot be reached from this one."""
-        adapter, _ = self.adapter()
-        return {p: i[DEVICE] for p, i in self.objects.items() if DEVICE in i and p.startswith(f"{adapter}/")}
+        return self._known(self.adapter()[0])
 
     def battery(self, path):
         return self.objects.get(path, {}).get(BATTERY, {}).get("Percentage")

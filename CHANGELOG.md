@@ -1,5 +1,12 @@
 # What's new
 
+## 0.1.15
+
+28 December 2026
+
+- Works with a second Bluetooth adapter. The app uses the newer one if your AirPods are paired with both, and never offers AirPods that the adapter in use cannot reach.
+- USB adapters with Realtek's RTL8761B no longer stop answering after half a minute.
+
 ## 0.1.14
 
 27 December 2026

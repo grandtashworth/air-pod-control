@@ -1,0 +1,4 @@
+# USB Bluetooth adapters with Realtek's RTL8761B stop answering after Linux puts
+# them to sleep to save power, so they stay awake. btusb allows the sleep when it
+# takes the adapter over, which is why this waits for that.
+ACTION=="bind", SUBSYSTEM=="usb", DRIVER=="btusb", ATTRS{idVendor}=="0bda", ATTRS{idProduct}=="8771", ATTR{../power/control}="on"

@@ -58,6 +58,16 @@ every system it helps to be nearer the computer and to have its aerials attached
 We [reported it to PipeWire](https://gitlab.freedesktop.org/pipewire/pipewire/-/issues/5682),
 with measurements, so that it can be solved for every headset.
 
+## It still breaks up: try a USB Bluetooth adapter
+
+The Bluetooth in some computers is simply slow to send, often because it shares one chip with Wi-Fi. On the computer this was written on, music-sized packets from the built-in Intel 8260 arrived 0.6 to 1.4 seconds late, and at worst over two. From a small USB adapter with Realtek's RTL8761B (Bluetooth 5.1) the same packets took 24 milliseconds.
+
+1. Plug the adapter in. On Debian it may need `sudo apt install firmware-realtek`; plug it in again afterwards.
+2. Turn the built-in one off for now, so that the AirPods pair with the new one: `bluetoothctl list` shows both, then `bluetoothctl`, `select` with the address of the old one, and `power off`.
+3. Click the icon and connect your AirPods as you did the first time.
+
+From then on the app uses the newer of the two adapters whenever both know your AirPods, and the built-in one when the USB adapter is not there. It also keeps adapters with this Realtek chip awake: they stop answering once Linux puts them to sleep.
+
 ## It stutters when the computer is busy
 
 Sound should go ahead of other programs. If your sound system starts before you log

@@ -21,6 +21,7 @@ contents:
   - {src: packaging/autostart.desktop, dst: /etc/xdg/autostart/air-pod-control.desktop, type: config, file_info: {mode: 0644}}
   - {src: packaging/air-pod-control.service, dst: /usr/lib/systemd/user/air-pod-control.service, file_info: {mode: 0644}}
   - {src: packaging/dbus.service, dst: /usr/share/dbus-1/services/io.github.grandtashworth.AirPodControl.service, file_info: {mode: 0644}}
+  - {src: packaging/udev.rules, dst: /usr/lib/udev/rules.d/60-air-pod-control.rules, file_info: {mode: 0644}}
   - {src: packaging/icons/48.png, dst: /usr/share/icons/hicolor/48x48/apps/air-pod-control.png, file_info: {mode: 0644}}
   - {src: packaging/icons/128.png, dst: /usr/share/icons/hicolor/128x128/apps/air-pod-control.png, file_info: {mode: 0644}}
   - {src: packaging/icons/256.png, dst: /usr/share/icons/hicolor/256x256/apps/air-pod-control.png, file_info: {mode: 0644}}

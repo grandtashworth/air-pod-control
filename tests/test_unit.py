@@ -133,25 +133,50 @@ class Places(unittest.TestCase):
 
 
 class TwoAdapters(unittest.TestCase):
+    OLD, NEW = "/org/bluez/hci0", "/org/bluez/hci1"
+
     def setUp(self):
         self.bluez = Bluez.__new__(Bluez)
+        pods = {"Modalias": "bluetooth:v004Cp2027d0000", "Paired": True, "Connected": False}
         self.bluez.objects = {
-            "/org/bluez/hci0": {ADAPTER: {"Powered": True}},
-            "/org/bluez/hci0/dev_A": {DEVICE: {"Paired": True}},
-            "/org/bluez/hci1": {ADAPTER: {"Powered": True}},
-            "/org/bluez/hci1/dev_A": {DEVICE: {"Paired": False}},
+            self.OLD: {ADAPTER: {"Powered": True, "Version": 8}},
+            self.OLD + "/dev_A": {DEVICE: dict(pods)},
+            self.NEW: {ADAPTER: {"Powered": True, "Version": 10}},
+            self.NEW + "/dev_A": {DEVICE: dict(pods)},
         }
 
-    def test_only_what_the_adapter_in_use_knows(self):
-        self.assertEqual(list(self.bluez.devices()), ["/org/bluez/hci0/dev_A"])
+    def uses(self, adapter):
+        self.assertEqual(self.bluez.adapter()[0], adapter)
+        self.assertEqual(list(self.bluez.devices()), [adapter + "/dev_A"])  # and nothing the other one knows
+
+    def test_the_newer_where_both_are_paired(self):
+        self.uses(self.NEW)
+
+    def test_the_paired_one_before_the_newer(self):
+        self.bluez.objects[self.NEW + "/dev_A"][DEVICE]["Paired"] = False
+        self.uses(self.OLD)
+
+    def test_never_leaves_a_connection(self):
+        self.bluez.objects[self.OLD + "/dev_A"][DEVICE]["Connected"] = True
+        self.uses(self.OLD)
 
     def test_the_other_one_when_the_first_is_off(self):
-        self.bluez.objects["/org/bluez/hci0"][ADAPTER]["Powered"] = False
-        self.assertEqual(self.bluez.adapter()[0], "/org/bluez/hci1")
-        self.assertEqual(list(self.bluez.devices()), ["/org/bluez/hci1/dev_A"])
+        self.bluez.objects[self.NEW][ADAPTER]["Powered"] = False
+        self.uses(self.OLD)
+
+    def test_neither_paired(self):
+        for path in (self.OLD, self.NEW):
+            self.bluez.objects[path + "/dev_A"][DEVICE]["Paired"] = False
+        self.uses(self.NEW)
+
+    def test_an_older_bluez_does_not_say_the_version(self):
+        for path in (self.OLD, self.NEW):
+            del self.bluez.objects[path][ADAPTER]["Version"]
+        self.uses(self.OLD)
 
     def test_no_adapter(self):
         self.bluez.objects = {}
+        self.assertEqual(self.bluez.adapter(), (None, {}))
         self.assertEqual(self.bluez.devices(), {})
 
 
