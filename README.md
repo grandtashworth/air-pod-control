@@ -56,19 +56,24 @@ Pausing and noticing the case can each be turned off in the icon's menu.
 **Debian 12 or later, Ubuntu 24.04 or later**
 
 ```sh
-curl -LO https://github.com/grandtashworth/air-pod-control/releases/latest/download/air-pod-control.deb
-sudo apt install ./air-pod-control.deb
+sudo wget -qO /etc/apt/sources.list.d/air-pod-control.sources https://grandtashworth.github.io/air-pod-control/air-pod-control.sources
+sudo apt update
+sudo apt install air-pod-control
 ```
 
 **Fedora**
 
 ```sh
-curl -LO https://github.com/grandtashworth/air-pod-control/releases/latest/download/air-pod-control.rpm
-sudo dnf install ./air-pod-control.rpm
+sudo curl -fsSLo /etc/yum.repos.d/air-pod-control.repo https://grandtashworth.github.io/air-pod-control/air-pod-control.repo
+sudo dnf install air-pod-control
 ```
 
 Then open **Air Pod Control** from the applications menu. After that the icon is there
-each time you log in. To update, run the same two commands again.
+each time you log in. New versions arrive with your system updates, and start the next
+time you log in.
+
+Already have it from a download? Run the same commands once to get updates from now on.
+The buttons at the top still give you a single file, which does not update itself.
 
 > [!NOTE]
 > On GNOME the icon needs the

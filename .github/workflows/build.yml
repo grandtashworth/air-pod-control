@@ -69,9 +69,51 @@ jobs:
           path: dist
           if-no-files-found: error
 
+  # A release is signed with the key people have. Anything else gets a new key, so
+  # the same steps are tried on every push.
+  repository:
+    name: Repository
+    needs: package
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    container: debian:13
+    env:
+      RELEASE: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && needs.package.outputs.fresh == 'true' }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: packages
+          path: dist
+      - run: |
+          apt-get update -qq
+          DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends apt-utils createrepo-c rpm gnupg >/dev/null
+      - name: Make the repository
+        shell: bash
+        env:
+          KEY: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && needs.package.outputs.fresh == 'true' && secrets.REPOSITORY_KEY || '' }}
+        run: |
+          GNUPGHOME=$(mktemp -d); export GNUPGHOME
+          if [ "$RELEASE" = true ]; then
+            [ -n "$KEY" ] || { echo "::error::the REPOSITORY_KEY secret is not set"; exit 1; }
+            gpg --batch --import <<<"$KEY"
+            fingerprint() { awk -F: '$1 == "fpr" { print $10; exit }'; }
+            want=$(gpg --batch --show-keys --with-colons packaging/repository.asc | fingerprint)
+            have=$(gpg --batch --list-secret-keys --with-colons | fingerprint)
+            [ "$want" = "$have" ] || { echo "::error::REPOSITORY_KEY is not the key in packaging/repository.asc"; exit 1; }
+          else
+            gpg --batch --passphrase '' --quick-generate-key 'Test <test@invalid>' rsa4096 sign never 2>/dev/null
+          fi
+          packaging/repository.sh dist site "https://${GITHUB_REPOSITORY_OWNER,,}.github.io/${GITHUB_REPOSITORY#*/}"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: repository
+          path: site
+          if-no-files-found: error
+
   install:
     name: Install on ${{ matrix.image }}
-    needs: package
+    needs: [package, repository]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     strategy:
@@ -84,7 +126,14 @@ jobs:
         with:
           name: packages
           path: dist
+      - uses: actions/download-artifact@v8
+        with:
+          name: repository
+          path: site
       - run: docker run --rm --init -v "$PWD:/src:ro" "$IMAGE" bash /src/tests/installed.sh /src/dist
+        env:
+          IMAGE: ${{ matrix.image }}
+      - run: docker run --rm --init -v "$PWD:/src:ro" "$IMAGE" bash /src/tests/repository.sh /src/site
         env:
           IMAGE: ${{ matrix.image }}
 
@@ -113,3 +162,26 @@ jobs:
         env:
           VERSION: ${{ needs.package.outputs.version }}
           GH_TOKEN: ${{ github.token }}
+
+  # Holds only the newest version; the releases page has the others.
+  publish:
+    name: Publish the repository
+    needs: release
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.pages.outputs.page_url }}
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: repository
+          path: site
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: site
+      - id: pages
+        uses: actions/deploy-pages@v5

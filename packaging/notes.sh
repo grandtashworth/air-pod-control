@@ -10,6 +10,8 @@ $news
 
 ### Install or update
 
+[Add the repository once](https://grandtashworth.github.io/air-pod-control/) and new versions arrive with your system updates. Or take a single file:
+
 | | |
 |---|---|
 | Debian 12+, Ubuntu 24.04+ | [air-pod-control.deb]($at/air-pod-control.deb), then \`sudo apt install ./air-pod-control.deb\` |

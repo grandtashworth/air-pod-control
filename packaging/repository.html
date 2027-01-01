@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Install Air Pod Control</title>
+<link rel="icon" href="icon.png">
+<style>
+  :root { color-scheme: light dark; --ink: #1d1d1f; --soft: #6e6e73; --page: #fff; --box: #f5f5f7; --link: #0066cc; }
+  @media (prefers-color-scheme: dark) { :root { --ink: #f5f5f7; --soft: #a1a1a6; --page: #000; --box: #1d1d1f; --link: #2997ff; } }
+  body { margin: 0; background: var(--page); color: var(--ink); font: 17px/1.5 Inter, system-ui, sans-serif; }
+  main { max-width: 44rem; margin: 0 auto; padding: 4rem 1.5rem; }
+  img { width: 88px; height: 88px; }
+  h1 { font-size: 2.4rem; line-height: 1.1; letter-spacing: -.02em; margin: 1rem 0 .5rem; }
+  h2 { font-size: 1.2rem; margin: 2.5rem 0 .5rem; }
+  pre { background: var(--box); border-radius: 14px; padding: 1.1rem 1.25rem; overflow-x: auto; font-size: .85rem; line-height: 1.6; }
+  a { color: var(--link); }
+  .soft { color: var(--soft); }
+  .key { font-size: .85rem; overflow-wrap: anywhere; margin-top: 3rem; }
+</style>
+</head>
+<body>
+<main>
+<img src="icon.png" alt="">
+<h1>Install Air Pod Control</h1>
+<p class="soft">Version @VERSION@. Add it once, and new versions arrive with your system updates. <a href="https://github.com/grandtashworth/air-pod-control">What it does</a></p>
+<h2>Debian 12 or later, Ubuntu 24.04 or later</h2>
+<pre>sudo wget -qO /etc/apt/sources.list.d/air-pod-control.sources @URL@/air-pod-control.sources
+sudo apt update
+sudo apt install air-pod-control</pre>
+<h2>Fedora</h2>
+<pre>sudo curl -fsSLo /etc/yum.repos.d/air-pod-control.repo @URL@/air-pod-control.repo
+sudo dnf install air-pod-control</pre>
+<p class="soft key">Everything is signed with <a href="air-pod-control.asc">this key</a>: @KEY@</p>
+</main>
+</body>
+</html>

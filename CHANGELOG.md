@@ -1,5 +1,11 @@
 # What's new
 
+## 0.1.18
+
+1 January 2027
+
+- Updates with your system: there is now a signed repository for Debian, Ubuntu and Fedora. Add it once and new versions arrive with your other updates. [How to add it](https://grandtashworth.github.io/air-pod-control/)
+
 ## 0.1.17
 
 1 January 2027

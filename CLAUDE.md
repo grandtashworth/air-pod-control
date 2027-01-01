@@ -63,3 +63,5 @@ test and release it.
   stranded on an unplugged socket. `tests/container.sh pulse` runs this on a real PulseAudio.
 - AirPods can reconnect without A2DP (seen with PulseAudio after a restart). `Device1.Connect` on a
   connected device opens what is missing; `_await_sound` asks twice.
+- A release also publishes the apt and dnf repository to GitHub Pages, signed with the `REPOSITORY_KEY`
+  secret. Its public half is `packaging/repository.asc`; changing the key cuts off everybody who has it.
