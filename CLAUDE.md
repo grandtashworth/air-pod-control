@@ -58,3 +58,8 @@ test and release it.
   computer only. The app itself reports nothing to anybody. Keep it so.
 - BlueZ refuses `Powered` while rfkill blocks the adapter. `rfkill.py` lifts a software block on that
   adapter alone, and only when the person presses the button.
+- PulseAudio makes the AirPods the default by itself as they connect, and ties a program to any output
+  it is moved to. `_switch` therefore moves only what did not go along, and `gather` fetches what was
+  stranded on an unplugged socket. `tests/container.sh pulse` runs this on a real PulseAudio.
+- AirPods can reconnect without A2DP (seen with PulseAudio after a restart). `Device1.Connect` on a
+  connected device opens what is missing; `_await_sound` asks twice.

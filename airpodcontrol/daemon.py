@@ -46,6 +46,7 @@ XML = f"""<node><interface name="{INTERFACE}">
 
 SCAN_SECONDS = 180
 SOUND_SECONDS = 15
+ASK_AGAIN = (22, 10)  # half seconds left of those
 JUDGE_SECONDS = 6  # the music channel can open a little after the telephone one
 CLOSE_BY = -65  # dBm; a case further away is probably someone else's
 # Shutting the empty case makes AirPods hang up on everybody. An iPhone calls
@@ -343,6 +344,11 @@ class Daemon:
                 self._settle()
                 return False
             left -= 1
+            if left in ASK_AGAIN:
+                # They can come back with everything but the music channel. Asking
+                # for a connection once more opens what is missing.
+                log.info("connected, but no sound output yet; asking again")
+                self.bluez.call(path, DEVICE, "Connect", None, None, 45)
             if left % 6 == 0:
                 self.router.use_good_sound(address)
             if left <= 0:
@@ -490,6 +496,7 @@ class Daemon:
         self.since = time.monotonic()
         self.parting = False
         self.battery, self.mode, self.places = {}, None, {}
+        self.router.note_output()
         self.router.watch(True)
         self.link = Link(self.bluez.devices()[path]["Address"], self._message)
         if self.target != path:  # they connected by themselves
@@ -573,8 +580,13 @@ class Daemon:
             # chose another one; _gone() still has to put the old one back.
             if self.router.sink(device["Address"]):
                 self.routed = self.router.is_playing_to(device["Address"])
-            if self.routed and self.error in ("no-sound", "bluealsa"):
-                self.error = None
+                if self.error in ("no-sound", "bluealsa") and not self.step:  # it came late
+                    self.error = None
+                    self.attempt += 1
+                    self._await_sound(self.attempt, self.connected)
+                    return
+            if self.routed:
+                self.router.gather(device["Address"])
             if self.mic_tried:  # judged once already, so keep it up to date
                 self._judge(self.connected)
             self.changed()

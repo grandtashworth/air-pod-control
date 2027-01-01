@@ -133,6 +133,106 @@ class Places(unittest.TestCase):
         self.assertEqual(whereabouts({"left": "case", "right": "case"}), "Both are in the case")
 
 
+class Following(unittest.TestCase):
+    """Which output is chosen, and which programs come along. The sockets are those
+    of a laptop on PulseAudio, where this went wrong: three for monitors, all empty."""
+
+    PODS = "bluez_sink.AA_BB.a2dp_sink"
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.router = Router(None)
+        self.router.folder = Path(folder.name)
+        self.sinks = {"hdmi": (0, "not available"), "speaker": (3, "availability unknown"), "desk": (4, None)}
+        self.streams, self.default = {}, "speaker"
+        for name, stand_in in (("_pactl", self.pactl), ("_list", self.list)):
+            patch = mock.patch(f"airpodcontrol.audio.{name}", stand_in)
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def list(self, kind):
+        if kind == "sink-inputs":
+            return [{"index": i, "sink": self.sinks[s][0]} for i, s in self.streams.items()]
+        ports = lambda says: [{"name": "out", "availability": says}] if says else []  # noqa: E731
+        return [{"name": n, "index": i, "ports": ports(says), "active_port": "out" if says else None} for n, (i, says) in self.sinks.items()]
+
+    def pactl(self, what, *args):
+        if what == "set-default-sink":
+            self.default = args[0]
+        elif what == "move-sink-input":
+            self.streams[int(args[0])] = args[1]
+        return self.default if what == "get-default-sink" else ""
+
+    def arrive(self):
+        """PulseAudio makes them the default before we get to it."""
+        self.sinks[self.PODS] = (9, None)
+        self.default = self.PODS
+        self.assertTrue(self.router.route_to("AA:BB"))
+
+    def leave(self):
+        del self.sinks[self.PODS]
+        self.default = "speaker"
+        self.streams = {i: "speaker" if s == self.PODS else s for i, s in self.streams.items()}
+        self.router.route_back()
+
+    def test_a_program_on_an_empty_socket_comes_along(self):
+        self.streams = {1: "hdmi", 2: "desk"}
+        self.arrive()
+        self.assertEqual(self.streams, {1: self.PODS, 2: "desk"})
+
+    def test_so_does_one_started_later(self):
+        self.arrive()
+        self.streams = {1: "hdmi"}
+        self.router.gather("AA:BB")
+        self.assertEqual(self.streams, {1: self.PODS})
+
+    def test_back_to_what_can_be_heard(self):
+        self.arrive()
+        self.leave()
+        self.assertEqual(self.default, "speaker")
+
+    def test_a_remembered_socket_that_is_empty_now(self):
+        self.router._remember("hdmi")
+        self.arrive()
+        self.leave()
+        self.assertEqual(self.default, "speaker")
+
+    def test_back_to_the_one_in_use_before(self):
+        self.default = "desk"
+        self.router.note_output()
+        self.arrive()
+        self.leave()
+        self.assertEqual(self.default, "desk")
+
+    def test_coming_and_going(self):
+        self.default = "desk"
+        self.router.note_output()
+        self.sinks["hall"] = (5, None)
+        self.streams = {1: "desk", 2: "hall"}
+        self.sinks[self.PODS] = (9, None)
+        self.router.route_to("AA:BB")  # here the default had not changed yet
+        for _ in range(3):
+            self.assertEqual(self.streams, {1: self.PODS, 2: "hall"})
+            self.leave()
+            self.arrive()
+        self.assertEqual(self.streams[1], self.PODS)
+
+    def test_a_program_that_refuses_is_asked_once(self):
+        self.arrive()
+        self.streams = {1: "hdmi"}
+        with mock.patch("airpodcontrol.audio._pactl", return_value="") as asked:
+            self.router.gather("AA:BB")
+            self.router.gather("AA:BB")
+        self.assertEqual(asked.call_count, 1)
+
+    def test_nothing_can_be_heard(self):
+        self.sinks = {"hdmi": (0, "not available")}
+        self.default = "hdmi"
+        self.router.route_back()
+        self.assertEqual(self.default, "hdmi")
+
+
 class Block(unittest.TestCase):
     def setUp(self):
         folder = tempfile.TemporaryDirectory()

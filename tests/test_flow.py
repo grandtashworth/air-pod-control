@@ -156,6 +156,13 @@ class Flow(unittest.TestCase):
         self.until("sound returns to the speakers", lambda: self.default() == "speakers" and self.player_is_on("speakers"))
         self.bluez.arrive()
         self.until("they connect by themselves and sound follows", lambda: self.state["phase"] == "connected" and self.state["routed"] and self.player_is_on(SINK))
+        self.call("Disconnect")
+        self.until("put away again", phase("ready"))
+        self.bluez.gives_sound = False
+        self.bluez.arrive()
+        self.until("they come back without the music channel", lambda: self.state["phase"] == "connecting" and self.state["step"] == "sound")
+        self.bluez.gives_sound = True
+        self.until("which is asked for", lambda: self.state["phase"] == "connected" and self.state["routed"] and self.player_is_on(SINK), 12)
         log = len(self.bluez.log)
         self.call("Disconnect")
         self.until("disconnects", phase("ready"))

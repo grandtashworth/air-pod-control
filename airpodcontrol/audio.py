@@ -43,9 +43,21 @@ def _belongs(name, address, prefixes):
     return name.startswith(prefixes) and _bare(address) in _bare(name)
 
 
+def _is_unplugged(sink):
+    """A socket with nothing in it. Built-in speakers say "availability unknown"."""
+    port = next((p for p in sink.get("ports") or [] if p.get("name") == sink.get("active_port")), {})
+    return port.get("availability") == "not available"
+
+
+def _can_be_heard(sink):
+    return not sink["name"].startswith("bluez_") and not _is_unplugged(sink)
+
+
 class Router:
     def __init__(self, on_change):
         self.on_change = on_change
+        self.moved = {}  # {stream: output} by route_back()
+        self.stuck = set()  # streams gather() has tried
         self._events = None
         self._pending = 0
         state = os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state"
@@ -107,6 +119,13 @@ class Router:
             if profiles:
                 _pactl("set-card-profile", card["name"], max(profiles, key=profiles.get))
 
+    def note_output(self):
+        """Remember what is in use before the AirPods, whose output may become the
+        default by itself: PulseAudio brings back the last choice."""
+        before = self._default()
+        if any(s["name"] == before and _can_be_heard(s) for s in _list("sinks")):
+            self._remember(before)
+
     def route_to(self, address):
         """Make the AirPods the output. False if they have none yet."""
         target = self.sink(address)
@@ -114,30 +133,52 @@ class Router:
             return False
         before = self._default()
         if before != target:
-            if not before.startswith("bluez_"):
-                self._remember(before)
+            self.note_output()
             self._switch(before, target)
+        self.gather(address)
         return True
 
     def route_back(self):
         """Return to the output used before the AirPods."""
         now = self._default()
-        names = [s["name"] for s in _list("sinks")]
-        target = self._recall()
-        if target not in names:
-            target = next((n for n in names if not n.startswith("bluez_")), None)
+        good = [s["name"] for s in _list("sinks") if _can_be_heard(s)]
+        # Where nothing is remembered, the sound server has often chosen already.
+        target = next((n for n in (self._recall(), now, *good) if n in good), None)
         if target:  # even if already there: the AirPods may still be the saved choice
-            self._switch(now, target)
+            self.moved = self._switch(now, target)
+        self.stuck = set()
+
+    def gather(self, address):
+        """Bring along sound that was left behind: on a socket with nothing plugged
+        in, or where route_back() put it. What someone sent elsewhere stays."""
+        sinks = {s["index"]: s for s in _list("sinks")}
+        target = next((s for s in sinks.values() if _belongs(s["name"], address, ("bluez_output", "bluez_sink"))), None)
+        if not target:
+            return
+        for stream in _list("sink-inputs"):
+            index, sink = stream["index"], sinks.get(stream.get("sink"))
+            if not sink or sink is target or index in self.stuck:
+                continue
+            if _is_unplugged(sink) or self.moved.get(index) == sink["name"]:
+                _pactl("move-sink-input", str(index), target["name"])
+                self.stuck.add(index)  # once is enough: some programs refuse
+                log.info("brought along a program from %s", sink["name"])
+        self.moved = {}
 
     def _switch(self, before, target):
+        """Change the default. Returns {stream: output} for what had to be moved."""
         # Only sound that was following the old default moves. A program someone
         # sent to a particular output on purpose stays there.
-        index = next((s["index"] for s in _list("sinks") if s["name"] == before), None)
-        following = [i["index"] for i in _list("sink-inputs") if i.get("sink") == index]
+        sinks = {s["name"]: s["index"] for s in _list("sinks")}
+        following = {i["index"] for i in _list("sink-inputs") if i.get("sink") == sinks.get(before)}
         _pactl("set-default-sink", target)
-        for stream in following:
+        # PulseAudio ties a program to the output it is moved to, for good. So leave
+        # alone what went along by itself.
+        late = [i["index"] for i in _list("sink-inputs") if i["index"] in following and i.get("sink") != sinks.get(target)]
+        for stream in late:
             _pactl("move-sink-input", str(stream), target)
         log.info("output: %s -> %s", before, target)
+        return dict.fromkeys(late, target)
 
     def _default(self):
         return _pactl("get-default-sink").strip()
@@ -243,7 +284,7 @@ class Router:
                 self._events = None
                 GLib.timeout_add_seconds(2, self._rewatch)
                 return
-            if any(w in text for w in ("on server", "on sink #", "on card", "on source")) and not self._pending:
+            if any(w in text for w in ("on server", "on sink #", "on card", "on source", "'new' on sink-input")) and not self._pending:
                 self._pending = GLib.timeout_add(250, self._notify)
             self._read(process, stream)
 

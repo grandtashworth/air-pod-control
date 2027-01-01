@@ -1,5 +1,13 @@
 # What's new
 
+## 0.1.17
+
+1 January 2027
+
+- AirPods that reconnect by themselves without their music channel now get it. Before, the app said there was no sound output and gave up.
+- On PulseAudio, a program no longer stays silent on a monitor socket with nothing plugged in while your AirPods are connected.
+- When your AirPods leave, sound goes back to an output you can hear, never to an empty socket.
+
 ## 0.1.16
 
 28 December 2026

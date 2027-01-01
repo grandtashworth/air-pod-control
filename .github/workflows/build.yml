@@ -20,7 +20,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [unit, flow, window]
+        part: [unit, flow, pulse, window]
     steps:
       - uses: actions/checkout@v7
       - run: |
@@ -29,6 +29,7 @@ jobs:
           case $PART in
             unit) run=(python3 -m unittest -v tests.test_unit) ;;
             flow) run=(tests/flow.sh) ;;
+            pulse) run=(tests/pulse.sh) ;;
             window) run=(tests/window.sh /shots) ;;
           esac
           docker run --rm --init -e HOME=/tmp -e PYTHONDONTWRITEBYTECODE=1 -v "$PWD:/src:ro" -v "$PWD/shots:/shots" -w /src \
