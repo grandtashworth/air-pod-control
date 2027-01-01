@@ -65,3 +65,5 @@ test and release it.
   connected device opens what is missing; `_await_sound` asks twice.
 - A release also publishes the apt and dnf repository to GitHub Pages, signed with the `REPOSITORY_KEY`
   secret. Its public half is `packaging/repository.asc`; changing the key cuts off everybody who has it.
+- Only `search.py` starts and stops searching. BlueZ holds back the answer to `StartDiscovery` while
+  the radio calls a device that is off, and refuses `StopDiscovery` until then.

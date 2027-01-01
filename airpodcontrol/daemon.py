@@ -22,6 +22,7 @@ from .nearby import CaseWatch, Keys, undisturbed
 from .players import Pauser
 from .priority import raise_sound
 from .rfkill import unblock
+from .search import Search
 
 log = logging.getLogger(__name__)
 
@@ -114,7 +115,8 @@ class Daemon:
         self.bluez = Bluez(system_bus, self.changed)
         self.noticing = self.router.wants("noticing")
         self.keys = Keys(self.router.folder)
-        self.case = CaseWatch(self.bluez, self.changed)
+        self.search = Search(self.bluez)
+        self.case = CaseWatch(self.search, self.changed)
         self.bluez.on_advert = self.case.heard
         self.bluez.on_stream = self._streaming
 
@@ -240,16 +242,14 @@ class Daemon:
             self.scan_timer = 0
         if on:
             self.error = None
-            quick = GLib.Variant("(a{sv})", ({"Transport": GLib.Variant("s", "auto")},))
-            self.bluez.call(path, ADAPTER, "SetDiscoveryFilter", quick)
-            self.bluez.call(path, ADAPTER, "StartDiscovery", None, self._scan_started)
+            self.search.start({"Transport": GLib.Variant("s", "auto")}, self._scan_failed)
             self.scan_timer = GLib.timeout_add_seconds(SCAN_SECONDS, self._scan_expired)
         else:
-            self.bluez.call(path, ADAPTER, "StopDiscovery")
+            self.search.stop()
         self.changed()
 
-    def _scan_started(self, _reply, error):
-        if error and self.scanning and "InProgress" not in error_name(error)[0]:
+    def _scan_failed(self):
+        if self.scanning:
             self.scan(False)
             self.error = "scan"
             self.changed()

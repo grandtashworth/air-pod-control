@@ -13,7 +13,6 @@ import time
 from gi.repository import GLib
 
 from . import models
-from .bluez import ADAPTER, error_name
 
 log = logging.getLogger(__name__)
 
@@ -122,8 +121,8 @@ def undisturbed(devices):
 
 
 class CaseWatch:
-    def __init__(self, bluez, on_change):
-        self.bluez = bluez
+    def __init__(self, search, on_change):
+        self.search = search
         self.on_change = on_change
         self.open = False
         self.listening = False
@@ -131,7 +130,6 @@ class CaseWatch:
         self._mine = {}  # address -> whether it is ours
         self._heard = 0.0
         self._timer = 0
-        self._turn = 0
 
     def watch(self, keys):
         """Listen for the case these keys belong to; none means stop."""
@@ -142,7 +140,6 @@ class CaseWatch:
             if not self._timer:
                 self._listen()
             return
-        self._turn += 1
         if self._timer:
             GLib.source_remove(self._timer)
             self._timer = 0
@@ -170,12 +167,8 @@ class CaseWatch:
     def _listen(self):
         if self.open and time.monotonic() - self._heard > FORGET_SECONDS:
             self._say(False)
-        path, _ = self.bluez.adapter()
-        if path:
-            quiet = {"Transport": GLib.Variant("s", "le"), "RSSI": GLib.Variant("n", WEAKEST)}
-            self.bluez.call(path, ADAPTER, "SetDiscoveryFilter", GLib.Variant("(a{sv})", (quiet,)))
-            self.bluez.call(path, ADAPTER, "StartDiscovery")
-            self.listening = True
+        self.search.start({"Transport": GLib.Variant("s", "le"), "RSSI": GLib.Variant("n", WEAKEST)})
+        self.listening = True
         self._timer = GLib.timeout_add(LISTEN_MS, self._rest)
         return False
 
@@ -185,20 +178,6 @@ class CaseWatch:
         return False
 
     def _hush(self):
-        path, _ = self.bluez.adapter()
-        if self.listening and path:
-            self._stop(path, self._turn)
+        if self.listening:
+            self.search.stop()
         self.listening = False
-
-    def _stop(self, path, turn):
-        def stopped(_reply, error):
-            # Too soon after the start. Never leave the radio searching.
-            if error and "InProgress" in error_name(error)[0]:
-                GLib.timeout_add(500, again)
-
-        def again():
-            if turn == self._turn and not self.listening:
-                self._stop(path, turn)
-            return False
-
-        self.bluez.call(path, ADAPTER, "StopDiscovery", None, stopped)

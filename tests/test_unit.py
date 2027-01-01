@@ -11,7 +11,7 @@ from unittest import mock
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from gi.repository import GLib
+from gi.repository import Gio, GLib
 
 from airpodcontrol import aap, health, models
 from airpodcontrol.audio import Router
@@ -24,6 +24,7 @@ from airpodcontrol.link import Link
 from airpodcontrol.nearby import CaseWatch, Keys, aes, made_with, undisturbed
 from airpodcontrol.priority import waiting
 from airpodcontrol.rfkill import unblock
+from airpodcontrol.search import Search
 
 
 class Protocol(unittest.TestCase):
@@ -233,6 +234,69 @@ class Following(unittest.TestCase):
         self.assertEqual(self.default, "hdmi")
 
 
+class Searching(unittest.TestCase):
+    """A radio that is busy calling somebody answers late."""
+
+    CASE, PAIRING = {"Transport": "le"}, {"Transport": "auto"}
+
+    def setUp(self):
+        self.asked, self.answers = [], []
+        self.search = Search(mock.Mock(adapter=lambda: ("/hci0", {}), call=self.call))
+
+    def call(self, _path, _interface, method, _args=None, done=None):
+        if done:
+            self.asked.append(method)
+            self.answers.append(done)
+
+    def start(self, kind, failed=None):
+        with mock.patch("airpodcontrol.search.GLib.Variant"):
+            self.search.start(kind, failed)
+
+    def answer(self, name=None):
+        error = name and Gio.DBusError.new_for_dbus_error(f"org.bluez.Error.{name}", "")
+        with mock.patch("airpodcontrol.search.GLib.Variant"):
+            self.answers.pop(0)(None, error)
+
+    def test_does_not_ask_to_stop_what_has_not_begun(self):
+        self.start(self.CASE)
+        for _ in range(20):
+            self.search.stop()
+            self.start(self.CASE)
+        self.search.stop()
+        self.assertEqual(self.asked, ["StartDiscovery"])
+        self.answer()
+        self.answer()
+        self.assertEqual(self.asked, ["StartDiscovery", "StopDiscovery"])
+        self.assertFalse(self.answers)
+
+    def test_pairing_is_not_stopped_by_a_late_answer(self):
+        self.start(self.CASE)
+        self.search.stop()
+        self.start(self.PAIRING)
+        while self.answers:
+            self.answer()
+        self.assertEqual(self.asked, ["StartDiscovery", "StopDiscovery", "StartDiscovery"])
+        self.assertEqual(self.search._have, ("/hci0", self.PAIRING))
+
+    def test_never_leaves_the_radio_searching(self):
+        self.start(self.CASE)
+        self.answer()
+        self.search.stop()
+        with mock.patch("airpodcontrol.search.GLib.timeout_add") as later:
+            self.answer("InProgress")
+        later.call_args[0][1]()
+        self.answer()
+        self.assertEqual(self.asked, ["StartDiscovery", "StopDiscovery", "StopDiscovery"])
+        self.assertIsNone(self.search._have)
+
+    def test_says_so_when_it_cannot_search(self):
+        failed = mock.Mock()
+        self.start(self.PAIRING, failed)
+        self.answer("NotReady")
+        failed.assert_called_once()
+        self.assertEqual(self.asked, ["StartDiscovery"])
+
+
 class Block(unittest.TestCase):
     def setUp(self):
         folder = tempfile.TemporaryDirectory()
@@ -362,7 +426,7 @@ class TheCase(unittest.TestCase):
         self.assertIsNone(models.lid_open({}))
 
     def test_only_our_own(self):
-        watch = CaseWatch(mock.Mock(adapter=lambda: ("/hci0", {})), mock.Mock())
+        watch = CaseWatch(mock.Mock(), mock.Mock())
         watch.heard(self.advert(0x15, 0x31))
         self.assertFalse(watch.open)  # not asked to
         watch.watch([self.KEY])
@@ -375,7 +439,7 @@ class TheCase(unittest.TestCase):
         watch.heard(self.advert(0x15, 0x31))
         watch.watch([])
         self.assertFalse(watch.open or watch.listening)
-        self.assertEqual(watch.bluez.call.call_args[0][2], "StopDiscovery")
+        watch.search.stop.assert_called_once()
 
     def test_keeps_out_of_the_way(self):
         mouse, midi = {"Connected": True, "Icon": "input-mouse"}, {"Connected": True}

@@ -1,5 +1,11 @@
 # What's new
 
+## 0.1.19
+
+1 January 2027
+
+- Looking for AirPods to pair is no longer cut short when Bluetooth is busy calling another device that is switched off. The app also stopped asking Bluetooth the same thing twice a second in that case.
+
 ## 0.1.18
 
 1 January 2027
